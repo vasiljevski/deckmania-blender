@@ -2,6 +2,8 @@
 
 **Save time. Create more.**
 
+Official website, documentation and downloads: https://deckmania.com
+
 ## System requirements
 
 - Windows or macOS
