@@ -15,74 +15,76 @@
 #
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
-
-import bpy  # Needed for check_change() to verify the tool state
 import logging
-logger = logging.getLogger("DeckMania")
+import bpy  # Required for eval() conditions inside check_change()
+
 from .model_actions import Action
+
+logger = logging.getLogger("DeckMania")
 
 active_tools = None
 
 
 def active_tools_reset():
+    """Clear cached active tool list on page transitions."""
     global active_tools
     active_tools = None
 
 
 def tools_check(buttons):
-    """
-    Checks the current and previous states across possible editors.
-    Active Tools starts with None, indicating that no comparison has been made yet.
-    """
+    """Compare active tool condition results and emit update_tool payload on change."""
     if not buttons:
         return None
+
     global active_tools
-    tmp_active_tools = []
-    for button in buttons:
-        type = button.type
-        if type == "com.deckmania.blender.tool":
-            if button.check_change():
-                tmp_active_tools.append(button.id)
-    if active_tools != tmp_active_tools:
-        active_tools = tmp_active_tools
+    current_active_tools = [
+        button.id
+        for button in buttons
+        if button.type == "com.deckmania.blender.tool" and button.check_change()
+    ]
+
+    if active_tools != current_active_tools:
+        active_tools = current_active_tools
         return {"event": "update_tool", "data": active_tools}
-    else:
-        return None
+
+    return None
 
 
 class ActionTool(Action):
+    """Tool state indicator action whose active state is evaluated via Python condition."""
 
-    def __init__(self, button_payload):
+    def __init__(self, button_payload: dict):
         super().__init__(button_payload)
-        self.if_condition = button_payload["settings"].get("if_condition")
+        settings = button_payload.get("settings") or {}
+        self.if_condition = settings.get("if_condition")
 
-    def execute(self, data):
-        """
-        Constructs the script to be executed upon button press.
-        """
-        if "script" in data.keys():
-            script = data["script"] + "\n"
-            script += "send_to_controller('tool', {})"
+    def execute(self, data: dict):
+        """Build script payload that runs action script and notifies controller of tool change."""
+        if "script" in data:
+            script = data["script"] + "\n" + "send_to_controller('tool', {})"
             payload = self.attributes_payload()
             payload["script"] = script
             payload["redraw"] = True
             return payload
-        else:
-            logger.warning(f"DM > ACTION TOOL > Action Tool data incomplete: {data}")
-            return None
+
+        logger.warning("DM > ACTION TOOL > Action Tool data incomplete: %s", data)
+        return None
 
     def check_change(self):
-        state = False
+        """Evaluate if_condition expression in current Blender context."""
         try:
-            if_condition = self.if_condition
-            if_condition = if_condition.replace('"', '"').replace("'", '"')
-            state = eval(if_condition)
+            condition = self.if_condition
+            if condition is None:
+                return False
+            return bool(eval(condition))
         except Exception as e:
             logger.error(
-                f"DM > ACTION TOOL > Action Tool Check Error for {self.id}, {self.coords}: {e}"
+                "DM > ACTION TOOL > Action Tool Check Error for %s, %s: %s",
+                self.id,
+                self.coords,
+                e,
             )
             return None
-        return state
 
 
 def register():

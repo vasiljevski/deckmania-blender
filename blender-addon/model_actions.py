@@ -16,27 +16,26 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-
 class Action:
+    """Base model for Stream Deck buttons and rotary encoders."""
 
-    def __init__(self, button_payload):
+    def __init__(self, button_payload: dict):
+        settings = button_payload.get("settings") or {}
         self.deviceId = button_payload.get("deviceId")
         self.id = button_payload.get("id")
         self.coords = button_payload.get("coords")
         self.type = button_payload.get("type")
-        self.area = button_payload["settings"].get("area")
+        self.area = settings.get("area")
         self.undo = False
         self.redraw = False
 
     def attributes_print(self):
-        output = ""
-        output += f"------------ Print Action Data\n"
+        """Print all instance attributes for inspection."""
+        lines = ["------------ Print Action Data"]
         for attribute, value in vars(self).items():
-            output += f"{attribute}: {value}\n"
-        print(output)
+            lines.append(f"{attribute}: {value}")
+        print("\n".join(lines))
 
-    def attributes_payload(self):
-        payload = dict()
-        for attribute, value in vars(self).items():
-            payload[attribute] = value
-        return payload
+    def attributes_payload(self) -> dict:
+        """Return a dictionary copy of instance attributes for execution payloads."""
+        return dict(vars(self).items())

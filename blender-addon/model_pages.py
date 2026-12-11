@@ -16,56 +16,56 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-import bpy
 import logging
+import bpy
+
 logger = logging.getLogger("DeckMania")
 
+
 def get_prefs():
+    """Return add-on preferences instance."""
     return bpy.context.preferences.addons[__package__].preferences
 
+
 def get_page():
-    """Checks the preferences to determine which profile page is needed."""
+    """Evaluate page rules in order and return target 0-based Stream Deck page index."""
     logger.info("DM > PAGES > GET PAGE")
     prefs = get_prefs()
-    
+
     if not prefs.pages:
-        logger.warning(
-            "DM > PAGES > GET PAGE > Pages definition is empty or not found."
-        )
+        logger.warning("DM > PAGES > GET PAGE > Pages definition is empty or not found.")
         return None
 
     active_obj = bpy.context.object
     obj_type = active_obj.type if active_obj else None
     obj_mode = active_obj.mode if active_obj else None
     workspace = bpy.context.workspace.name
-    
-    page = 0  # 0 is default
 
-    # Iterates in order and applies the configuration (later criteria override previous ones).
-    for p in prefs.pages:
-        if p.type == "OBJECT":
+    page = 0
+
+    for rule in prefs.pages:
+        if rule.type == "OBJECT":
             if not active_obj:
                 continue
-                
-            match_type = (p.obj_type == "ANY" or p.obj_type == obj_type)
-            match_mode = (p.obj_mode == "ANY" or p.obj_mode == obj_mode)
-            
+
+            match_type = rule.obj_type == "ANY" or rule.obj_type == obj_type
+            match_mode = rule.obj_mode == "ANY" or rule.obj_mode == obj_mode
+
             if match_type and match_mode:
-                page = p.page - 1
-                
-        elif p.type == "WORKSPACE":
-            if p.workspace_name == workspace:
-                page = p.page - 1
-                
-        elif p.type == "CUSTOM":
-            if p.custom_criteria:
+                page = rule.page - 1
+
+        elif rule.type == "WORKSPACE":
+            if rule.workspace_name == workspace:
+                page = rule.page - 1
+
+        elif rule.type == "CUSTOM":
+            if rule.custom_criteria:
                 try:
-                    # Passing bpy and context into eval so that expressions work.
                     eval_context = {"bpy": bpy, "context": bpy.context}
-                    if eval(p.custom_criteria, eval_context):
-                        page = p.page - 1
+                    if eval(rule.custom_criteria, eval_context):
+                        page = rule.page - 1
                 except Exception as e:
-                    logger.error(f"DM > PAGES > GET PAGE > Custom criteria error: {e}")
+                    logger.error("DM > PAGES > GET PAGE > Custom criteria error: %s", e)
 
     return page
 
