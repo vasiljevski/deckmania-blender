@@ -15,42 +15,39 @@
 #
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
-
 import logging
-logger = logging.getLogger("DeckMania")
+
 from .model_actions import Action
+
+logger = logging.getLogger("DeckMania")
 
 
 class ActionScript(Action):
+    """Standard script action with optional Properties editor context focus."""
 
-    def __init__(self, button_payload):
+    def __init__(self, button_payload: dict):
         super().__init__(button_payload)
 
-    def execute(self, data):
-        """
-        Constructs the script to be executed upon button press.
-        """
-        if "script" in data.keys() and "focus" in data.keys():
+    def execute(self, data: dict):
+        """Build script payload for execution when button is pressed."""
+        if "script" in data and "focus" in data:
             script = data["script"] + "\n"
-            if data["focus"] != "None":
+            focus = data["focus"]
+            if focus != "None":
                 script += (
                     "bpy.ops.wm.redraw_timer(type='DRAW_WIN_SWAP', iterations=1)\n"
-                )
-                script += "for area in bpy.context.screen.areas:\n"
-                script += "    if area.type == 'PROPERTIES':\n"
-                script += (
-                    "        area.spaces.active.context = '" + data["focus"] + "'\n"
+                    "for area in bpy.context.screen.areas:\n"
+                    "    if area.type == 'PROPERTIES':\n"
+                    f"        area.spaces.active.context = '{focus}'\n"
                 )
             payload = self.attributes_payload()
             payload["script"] = script
             payload["undo"] = True
             payload["redraw"] = False
             return payload
-        else:
-            logger.warning(
-                f"DM > ACTION SCRIPT > Action Script data incomplete: {data}"
-            )
-            return None
+
+        logger.warning("DM > ACTION SCRIPT > Action Script data incomplete: %s", data)
+        return None
 
 
 def register():

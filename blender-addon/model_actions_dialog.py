@@ -15,31 +15,43 @@
 #
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
-
-import bpy
 import json
 import logging
-logger = logging.getLogger("DeckMania")
-from .model_actions import Action
+import bpy
+
 from . import controller
+from .model_actions import Action
+
+logger = logging.getLogger("DeckMania")
 
 dialog = None
-dialog_toggles = dict()
-dialog_radio = dict()
+dialog_toggles = {}
+dialog_radio = {}
 
 
-###############################################################
-#
-# DIALOG
-
-"""
-Operator invoked when clicking a button, checkbox, or radio button in a popup dialog.
-- toggle: checkbox
-- radio: must be grouped
-"""
+def _queue_dialog_script(
+    script_text: str,
+    *,
+    close_screen: bool = False,
+    undo: bool = False,
+    redraw: bool = True,
+):
+    """Queue a script payload from a dialog interaction while preserving dialog payload metadata."""
+    if not dialog or "payload" not in dialog:
+        return
+    payload = dict(dialog["payload"])
+    screen_sync = 'bpy.context.window.screen = bpy.context.window.screen\n'
+    prefix = screen_sync if close_screen else ''
+    payload["script"] = f"{prefix}{script_text}"
+    payload["redraw"] = redraw
+    if undo:
+        payload["undo"] = True
+    controller.exec_queue.put(payload)
 
 
 class DMSB_OP_Dialog_Button(bpy.types.Operator):
+    """Handle clicks on buttons, checkboxes, and radio controls inside a popup dialog."""
+
     bl_idname = "wm.dmsb_op_dialog_button"
     bl_label = "DMSB Dialog Button"
     bl_options = {"UNDO"}
@@ -51,328 +63,258 @@ class DMSB_OP_Dialog_Button(bpy.types.Operator):
     def execute(self, context):
         global dialog_toggles, dialog_radio
 
-        # Update toggles
         if self.type == "toggle":
             dialog_toggles[self.id] = not dialog_toggles[self.id]
 
-        # Update toggles
         if self.type == "radio":
-            id = self.id.split("@")
-            for key in dialog_radio[id[0]]:
-                dialog_radio[id[0]][key] = False
-            dialog_radio[id[0]][id[1]] = True
+            group_key, option_key = self.id.split("@", 1)
+            for key in dialog_radio[group_key]:
+                dialog_radio[group_key][key] = False
+            dialog_radio[group_key][option_key] = True
 
-        logger.info(f"DM > ACTION DIALOG > Operator exec: {self.script}")
-
-        payload = dialog["payload"]
-
-        payload["script"] = ""
-        
-        if dialog["close"]:
-            payload["script"] += "bpy.context.window.screen = bpy.context.window.screen\n"
-        
-        payload["script"] += self.script
-        payload["redraw"] = True
-
-        controller.exec_queue.put(payload)
-
+        logger.info("DM > ACTION DIALOG > Operator exec: %s", self.script)
+        close_flag = bool(dialog and dialog.get("close"))
+        _queue_dialog_script(self.script, close_screen=close_flag, redraw=True)
         return {"FINISHED"}
 
 
-"""
-Parsing the config and generate the dialog
-"""
-
-
 class DMSB_OP_Dialog(bpy.types.Operator):
+    """Dynamic popup dialog generated from JSON layout configuration."""
+
     bl_idname = "wm.dmsb_op_dialog"
     bl_label = "DMSB Dialog"
 
-    first_mouse_x : bpy.props.IntProperty(default = 0)
-    first_mouse_y : bpy.props.IntProperty(default = 0)
-    mouse_snap : bpy.props.BoolProperty(default = False)
+    first_mouse_x: bpy.props.IntProperty(default=0)
+    first_mouse_y: bpy.props.IntProperty(default=0)
+    mouse_snap: bpy.props.BoolProperty(default=False)
 
     @classmethod
     def poll(cls, context):
         return True
 
     def modal(self, context, event):
-        # ESC to close the dialog
-        if event.type == 'ESC':
-            return {'CANCELLED'}
-
-        # Close running dialogs
-        if not self.running:
-            return {'CANCELLED'}
-
-        return {'RUNNING_MODAL'}
+        if event.type in {"ESC"} or not getattr(self, "running", True):
+            return {"CANCELLED"}
+        return {"RUNNING_MODAL"}
 
     def execute(self, context):
         return {"FINISHED"}
 
-    def draw_config_item(self, item, parent, parent_id, level, is_parent_split = False):
-        """
-        Iteration that builds UI elements.
-        """
+    def _should_show_box(self, item_params: dict) -> bool:
+        condition_str = item_params.get("condition", "")
+        if condition_str and condition_str.strip() != "":
+            try:
+                return bool(eval(condition_str))
+            except Exception as e:
+                logger.error("DM Error: Invalid box condition - %s", e)
+                return True
+        return True
 
-        global dialog_toggles, dialog_radio
+    def _draw_prop(self, parent, params: dict):
+        config_text = params.get("text", "")
+        config_icon = params.get("icon") or "NONE"
+        prop_full = params.get("prop", "")
+        if not prop_full:
+            logger.warning("DM Warning: Property path is empty.")
+            return
 
-        for k, v in item.items():
+        prop_parts = prop_full.rsplit(".", 1)
+        if len(prop_parts) != 2:
+            logger.error("DM Error: Invalid property path format (must contain a dot): '%s'", prop_full)
+            return
 
-            if v["type"] == "box":
-                show_box = True
-                condition_str = v["params"].get("condition", "")
-                if condition_str and condition_str.strip() != "":
-                    try:
-                        show_box = eval(condition_str)
-                    except Exception as e:
-                        logger.error(f"DM Error: Invalid box condition - {e}")
-                        show_box = True
+        context_path, prop_name = prop_parts
+        try:
+            target_obj = eval(context_path)
+            parent.prop(target_obj, prop_name, text=config_text, icon=config_icon)
+        except Exception as e:
+            logger.error("DM Error: Failed to evaluate property path '%s'. Exception: %s", prop_full, e)
 
-                if not show_box:
-                    continue
+    def _draw_checkbox(self, parent, key: str, params: dict, parent_id: str):
+        run_script = False
+        toggle_id = parent_id + key
+        if toggle_id not in dialog_toggles:
+            dialog_toggles[toggle_id] = False
+            if "enabled" in params:
+                dialog_toggles[toggle_id] = eval(params["enabled"])
+            if dialog_toggles[toggle_id]:
+                run_script = True
+
+        op = parent.operator(
+            "wm.dmsb_op_dialog_button",
+            text=params["text"],
+            emboss=False,
+            icon="CHECKBOX_HLT" if dialog_toggles[toggle_id] else "CHECKBOX_DEHLT",
+        )
+        op.id = toggle_id
+        op.type = "toggle"
+        op.script = ""
+
+        if dialog_toggles[toggle_id]:
+            if "if_on_script" in params:
+                op.script = params["if_on_script"]
+        elif "if_off_script" in params:
+            op.script = params["if_off_script"]
+
+        if run_script:
+            _queue_dialog_script(op.script, redraw=True)
+
+    def _draw_radio(self, parent, key: str, params: dict, parent_id: str):
+        if parent_id not in dialog_radio:
+            dialog_radio[parent_id] = {}
+        if key not in dialog_radio[parent_id]:
+            dialog_radio[parent_id][key] = eval(params["enabled"])
+
+        radio_id = f"{parent_id}@{key}"
+        op = parent.operator(
+            "wm.dmsb_op_dialog_button",
+            text=params["text"],
+            emboss=False,
+            icon="RADIOBUT_ON" if dialog_radio[parent_id][key] else "RADIOBUT_OFF",
+        )
+        op.id = radio_id
+        op.type = "radio"
+        op.script = params["script"]
+
+    def draw_config_item(
+        self, item: dict, parent, parent_id: str, level: int, is_parent_split: bool = False
+    ):
+        """Recursively build dialog UI widgets from parsed configuration nodes."""
+        for key, node in item.items():
+            node_type = node["type"]
+            node_params = node.get("params", {})
+
+            if node_type == "box" and not self._should_show_box(node_params):
+                continue
 
             wrap = parent
+            next_is_parent_split = False
 
-            if v["type"] == "box":
-                # Fix for split
+            if node_type == "box":
                 if is_parent_split:
                     parent = parent.column()
-                if v["params"]["border"] == "True":
+                if node_params.get("border") == "True":
                     parent = parent.box()
-                if v["params"]["flow"] == "rows":
-                    wrap = parent.grid_flow(columns=1, align=eval(v["params"]["group"]))
-                if v["params"]["flow"] == "cols":
+                flow = node_params.get("flow")
+                if flow == "rows":
+                    wrap = parent.grid_flow(columns=1, align=eval(node_params["group"]))
+                elif flow == "cols":
                     wrap = parent.grid_flow(
-                        columns=len(v["children"]),
-                        align=eval(v["params"]["group"]),
+                        columns=len(node["children"]),
+                        align=eval(node_params["group"]),
                         even_columns=True,
                         even_rows=True,
                     )
-
-            """
-            For splits, it must prepare the split first,
-            and in the subsequent iteration when processing boxes, it must check whether the parent_id is a split.
-            """
-            is_parent_split = False
-            if v["type"] == "split":
-                factor = float(v["params"]["factor"])
-                wrap = parent.split(factor=factor)
-                is_parent_split = True
-
-            if v["type"] == "separator":
+            elif node_type == "split":
+                wrap = parent.split(factor=float(node_params["factor"]))
+                next_is_parent_split = True
+            elif node_type == "separator":
                 parent.separator()
-
-            if v["type"] == "lbl":
-                config_icon = "NONE"
-                if "icon" in v["params"].keys():
-                    if v["params"]["icon"] != "":
-                        config_icon = v["params"]["icon"]
-                parent.label(text=v["params"]["text"], icon=config_icon)
-
-            if v["type"] == "btn":
-                config_text = ""
-                if "text" in v["params"].keys():
-                    config_text = v["params"]["text"]
-                config_icon = "NONE"
-                if "icon" in v["params"].keys():
-                    if v["params"]["icon"] != "":
-                        config_icon = v["params"]["icon"]
-                op = parent.operator(
-                    "wm.dmsb_op_dialog_button", text=config_text, icon=config_icon
-                )
+            elif node_type == "lbl":
+                config_icon = node_params.get("icon") or "NONE"
+                parent.label(text=node_params["text"], icon=config_icon)
+            elif node_type == "btn":
+                config_text = node_params.get("text", "")
+                config_icon = node_params.get("icon") or "NONE"
+                op = parent.operator("wm.dmsb_op_dialog_button", text=config_text, icon=config_icon)
                 op.type = "button"
-                op.script = v["params"]["script"]
+                op.script = node_params["script"]
+            elif node_type == "prop":
+                self._draw_prop(parent, node_params)
+            elif node_type == "cbx":
+                self._draw_checkbox(parent, key, node_params, parent_id)
+            elif node_type == "radio":
+                self._draw_radio(parent, key, node_params, parent_id)
 
-            if v["type"] == "prop":
-                # 1. Extract Configuration Parameters (Text and Icon)
-                config_text = v["params"].get("text", "")
-                config_icon = v["params"].get("icon", "NONE")
-                if config_icon == "":
-                    config_icon = "NONE"
-                prop_full = v["params"].get("prop", "") # Full property path (e.g., 'bpy.context.scene.frame_current')
-                if not prop_full:
-                    logger.warning("DM Warning: Property path is empty.")
-                    continue
-                # 2. Split Path into Context and Property Name
-                prop_full_split = prop_full.rsplit('.', 1)
-                if len(prop_full_split) == 2:
-                    context_path = prop_full_split[0]
-                    prop = prop_full_split[1]
-                    try:
-                        context = eval(context_path)
-                        parent.prop(context, prop, text=config_text, icon=config_icon)
-                    except Exception as e:
-                        logger.error(f"DM Error: Failed to evaluate property path '{prop_full}'. Exception: {e}")
-                else:
-                    logger.error(f"DM Error: Invalid property path format (must contain a dot): '{prop_full}'")
-
-            if v["type"] == "cbx":
-                run_script = False
-                id = parent_id + k
-                if not id in dialog_toggles.keys():
-                    dialog_toggles[id] = False
-                    if "enabled" in v["params"].keys():
-                        dialog_toggles[id] = eval(v["params"]["enabled"])
-                    if dialog_toggles[id]:
-                        run_script = True
-                op = parent.operator(
-                    "wm.dmsb_op_dialog_button",
-                    text=v["params"]["text"],
-                    emboss=False,
-                    icon="CHECKBOX_HLT" if dialog_toggles[id] else "CHECKBOX_DEHLT",
-                )
-                op.id = id
-                op.type = "toggle"
-                op.script = ""
-                if dialog_toggles[id]:
-                    if "if_on_script" in v["params"].keys():
-                        op.script = v["params"]["if_on_script"]
-                else:
-                    if "if_off_script" in v["params"].keys():
-                        op.script = v["params"]["if_off_script"]
-                if run_script:
-                    payload = dialog["payload"]
-                    payload["script"] = op.script
-                    payload["redraw"] = True
-                    controller.exec_queue.put(payload)
-                    run_script = False
-
-            if v["type"] == "radio":
-                if not parent_id in dialog_radio.keys():
-                    dialog_radio[parent_id] = {}
-                if not k in dialog_radio[parent_id].keys():
-                    dialog_radio[parent_id][k] = eval(v["params"]["enabled"])
-                id = parent_id + "@" + k
-                op = parent.operator(
-                    "wm.dmsb_op_dialog_button",
-                    text=v["params"]["text"],
-                    emboss=False,
-                    icon=(
-                        "RADIOBUT_ON" if dialog_radio[parent_id][k] else "RADIOBUT_OFF"
-                    ),
-                )
-                op.id = id
-                op.type = "radio"
-                op.script = v["params"]["script"]
-
-            if "children" in v.keys():
-                for ck, cv in v["children"].items():
-                    new_item = dict()
-                    new_item[ck] = cv
-                    self.draw_config_item(new_item, wrap, k, level + 1, is_parent_split)
+            if "children" in node:
+                for child_key, child_val in node["children"].items():
+                    self.draw_config_item(
+                        {child_key: child_val}, wrap, key, level + 1, next_is_parent_split
+                    )
 
     def draw(self, context):
-        """
-        Initiates interface rendering. Since the config has a parent/child hierarchy,
-        iteration is used.
-        """
-
-        global dialog
-
+        """Render popup contents from active dialog JSON configuration."""
         if not self.mouse_snap:
             self.mouse_snap = True
             context.window.cursor_warp(self.first_mouse_x, self.first_mouse_y)
 
-        item = json.loads(dialog["config"])
-        parent = self.layout
-        parent_id = "layout"
-        level = 0
-        self.draw_config_item(item, parent, parent_id, level)
+        parsed_layout = json.loads(dialog["config"])
+        self.draw_config_item(parsed_layout, self.layout, "layout", 0)
 
     def invoke(self, context, event):
-        """Open dialog"""
+        """Initialize toggle/radio state and invoke popup centered near cursor."""
+        global dialog_toggles, dialog_radio
 
-        global dialog, dialog_toggles, dialog_radio
-
-        # Reset
-        dialog_toggles = dict()
-        dialog_radio = dict()
-
-        wm = context.window_manager
+        dialog_toggles = {}
+        dialog_radio = {}
 
         conf_width = 600
-        if dialog["width"] != "":
+        if dialog.get("width", "") != "":
             conf_width = int(dialog["width"])
 
-        if "area" in dialog.keys():
+        if "area" in dialog:
             self.area = dialog["area"]
 
         self.first_mouse_x = event.mouse_x
         self.first_mouse_y = event.mouse_y
         self.mouse_snap = False
 
-        context.window.cursor_warp(int(self.first_mouse_x-conf_width/2), int(self.first_mouse_y + 40))
+        context.window.cursor_warp(
+            int(self.first_mouse_x - conf_width / 2), int(self.first_mouse_y + 40)
+        )
 
-        # Open dialog
-        if "config" in dialog.keys():
-            if len(dialog["config"]) > 0 and dialog["config"] != {}:
-                return wm.invoke_popup(self, width=conf_width)
+        if "config" in dialog and len(dialog["config"]) > 0 and dialog["config"] != {}:
+            return context.window_manager.invoke_popup(self, width=conf_width)
 
         return {"FINISHED"}
 
     def __del__(self):
-        """
-        Window closing.
-        If there are any scripts that execute when the window closes,
-        they should be added here.
-        """
-        global dialog
-        if dialog != None:
-            if "post_script" in dialog.keys():
-                if len(dialog["post_script"]) > 0:
-                    payload = dialog["payload"]
-                    payload["script"] = dialog["post_script"]
-                    payload["undo"] = True
-                    payload["redraw"] = True
-                    controller.exec_queue.put(payload)
-
-
-#
-# DIALOG
+        """Queue post_script when popup closes if defined."""
+        if dialog is not None and dialog.get("post_script"):
+            _queue_dialog_script(dialog["post_script"], undo=True, redraw=True)
 
 
 class ActionDialog(Action):
+    """Action model opening a dynamic Blender dialog and polling a property/expression."""
 
-    def __init__(self, button_payload):
+    def __init__(self, button_payload: dict):
         super().__init__(button_payload)
+        settings = button_payload.get("settings") or {}
         self.value = None
-        self.name = button_payload["settings"].get("name")
-        self.propScript = button_payload["settings"].get("propScript")
-        self.prop = button_payload["settings"].get("prop")
+        self.name = settings.get("name")
+        self.propScript = settings.get("propScript")
+        self.prop = settings.get("prop")
         self.checkScript = self.make_check_script()
 
-    def execute(self, data):
-        """Builds the script to execute when the button is pressed."""
+    def execute(self, data: dict):
+        """Store dialog config and build script to open DMSB_OP_Dialog."""
         global dialog
-        if "pre_script" in data.keys():
-            dialog = data  # Store it in the global variable
-            dialog["payload"] = (
-                self.attributes_payload()
-            )
+        if "pre_script" in data:
+            dialog = data
+            dialog["payload"] = self.attributes_payload()
             script = ""
             if data["pre_script"] != "":
                 script += data["pre_script"] + "\n"
-            script += f'bpy.ops.wm.dmsb_op_dialog("INVOKE_DEFAULT")\n'
+            script += 'bpy.ops.wm.dmsb_op_dialog("INVOKE_DEFAULT")\n'
+
             payload = self.attributes_payload()
             payload["script"] = script
             payload["undo"] = True
             payload["redraw"] = True
             return payload
-        else:
-            logger.warning(
-                f"DM > ACTION DIALOG > Action Script data incomplete: {data}"
-            )
-            return None
+
+        logger.warning("DM > ACTION DIALOG > Action Script data incomplete: %s", data)
+        return None
 
     def make_check_script(self):
+        """Build polling script that reports self.prop value to controller."""
         if self.propScript or self.prop:
             script = (
                 f"{self.propScript}\n"
-                f"data = dict()\n"
+                "data = dict()\n"
                 f"data['id'] = '{self.id}'\n"
                 f"data['value'] = {self.prop}\n"
-                f"send_to_controller('dialog',data)\n"
+                "send_to_controller('dialog',data)\n"
             )
             payload = self.attributes_payload()
             payload["script"] = script
@@ -380,31 +322,26 @@ class ActionDialog(Action):
             return payload
         return None
 
-    def check_change(self, data):
+    def check_change(self, data: dict):
+        """Return update_dialog payload when polled value changes."""
         output = None
         if self.value != data["value"]:
-            payload = dict()
-            payload["deviceId"] = self.deviceId
-            payload["id"] = self.id
-            payload["type"] = self.type
-            title = ""
-            if self.name != "":
-                title = self.name + "\n"
-            payload["value"] = title + str(data["value"])
+            title = f"{self.name}\n" if self.name != "" else ""
+            payload = {
+                "deviceId": self.deviceId,
+                "id": self.id,
+                "type": self.type,
+                "value": title + str(data["value"]),
+            }
             output = {"event": "update_dialog", "data": payload}
         self.value = data["value"]
         return output
+
 
 dialog_classes = (DMSB_OP_Dialog, DMSB_OP_Dialog_Button)
 
 
 def register():
-    """
-    Uses two classes:
-    - DMSB_OP_Dialog opens the dialog and parses the config into the interface.
-    - DMSB_OP_Dialog_Button operator executes code on the interface buttons.
-    This structure is required by Blender's dialog mechanism.
-    """
     logger.info("DM > ACTION DIALOG > Model Actions Dialog Register")
     for cls in dialog_classes:
         bpy.utils.register_class(cls)

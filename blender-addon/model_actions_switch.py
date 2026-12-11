@@ -15,44 +15,44 @@
 #
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
-
 import logging
-logger = logging.getLogger("DeckMania")
+
 from .model_actions import Action
+
+logger = logging.getLogger("DeckMania")
 
 
 class ActionSwitch(Action):
+    """Toggle/switch action polling a Blender variable/script and syncing state to Stream Deck."""
 
-    def __init__(self, button_payload):
+    def __init__(self, button_payload: dict):
         super().__init__(button_payload)
-        self.stateScript = button_payload["settings"].get("stateScript")
-        self.stateVar = button_payload["settings"].get("stateVar")
+        settings = button_payload.get("settings") or {}
+        self.stateScript = settings.get("stateScript")
+        self.stateVar = settings.get("stateVar")
         self.value = None
         self.checkScript = self.make_check_script()
 
-    def execute(self, data):
-        """
-        Constructs the script to be executed upon button press.
-        """
-        if "script" in data.keys():
+    def execute(self, data: dict):
+        """Build script payload for switch press."""
+        if "script" in data:
             payload = self.attributes_payload()
             payload["script"] = data["script"]
             payload["redraw"] = True
             return payload
-        else:
-            logger.warning(
-                f"DM > ACTION SWITCH > Action Switch data incomplete: {data}"
-            )
-            return None
+
+        logger.warning("DM > ACTION SWITCH > Action Switch data incomplete: %s", data)
+        return None
 
     def make_check_script(self):
+        """Build polling script that evaluates stateVar and sends value back to controller."""
         if self.stateScript or self.stateVar:
             script = (
                 f"{self.stateScript}\n"
-                f"data = dict()\n"
+                "data = dict()\n"
                 f"data['id'] = '{self.id}'\n"
                 f"data['value'] = {self.stateVar}\n"
-                f"send_to_controller('switch',data)\n"
+                "send_to_controller('switch',data)\n"
             )
             payload = self.attributes_payload()
             payload["script"] = script
@@ -60,14 +60,16 @@ class ActionSwitch(Action):
             return payload
         return None
 
-    def check_change(self, data):
+    def check_change(self, data: dict):
+        """Return update_switch event when polled switch value changes."""
         output = None
         if self.value != data["value"]:
-            payload = dict()
-            payload["deviceId"] = self.deviceId
-            payload["id"] = self.id
-            payload["type"] = self.type
-            payload["value"] = 1 if data["value"] == True else 0
+            payload = {
+                "deviceId": self.deviceId,
+                "id": self.id,
+                "type": self.type,
+                "value": 1 if data["value"] is True else 0,
+            }
             output = {"event": "update_switch", "data": payload}
         self.value = data["value"]
         return output

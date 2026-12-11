@@ -15,72 +15,73 @@
 #
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
-
 import logging
-logger = logging.getLogger("DeckMania")
+
 from .model_actions import Action
+
+logger = logging.getLogger("DeckMania")
 
 
 class ActionDial(Action):
+    """Rotary encoder / touch strip action supporting scroll, press, and index touch checks."""
 
-    def __init__(self, button_payload):
+    def __init__(self, button_payload: dict):
         super().__init__(button_payload)
-        self.checks = button_payload["settings"].get("checks")
-        self.index = int(button_payload["settings"].get("index"))
+        settings = button_payload.get("settings") or {}
+        self.checks = settings.get("checks")
+        self.index = int(settings.get("index"))
         self.value = None
         self.checkScript = self.make_check_script()
 
-    def execute(self, data):
-        """
-        Handles dial commands received from Stream Deck:
-        - Scroll: Dial rotation; adds the value as an increment to the property.
-        - onPress: Dial click; executes the assigned script if available.
-        - onTouch: Updates the cached script with the new index.
-        """
-        if "event" in data.keys():
-            payload = self.attributes_payload()
-            payload["undo"] = True
-            payload["redraw"] = False
-            match data["event"]:
-                case "scroll":
-                    if "script" in data.keys():
-                        payload["script"] = f"{data['script']}\n"
+    def execute(self, data: dict):
+        """Handle scroll, onPress, and onTouch dial events from Stream Deck."""
+        if "event" not in data:
+            return None
+
+        payload = self.attributes_payload()
+        payload["undo"] = True
+        payload["redraw"] = False
+        event_name = data["event"]
+
+        match event_name:
+            case "scroll":
+                if "script" in data:
+                    script_line = data['script']
+                    payload["script"] = f"{script_line}\n"
+                    return payload
+                logger.warning("DM > ACTION DIAL > Action Dial data incomplete: %s", data)
+
+            case "onPress":
+                if "onPress" in data:
+                    if data["onPress"] != "":
+                        press_line = data['onPress']
+                        payload["script"] = f"{press_line}\n"
                         return payload
-                    else:
-                        logger.warning(
-                            f"DM > ACTION DIAL > Action Dial data incomplete: {data}"
-                        )
-                case "onPress":
-                    if "onPress" in data.keys():
-                        if data["onPress"] != "":
-                            payload["script"] = f"{data['onPress']}\n"
-                            return payload
-                    else:
-                        logger.warning(
-                            f"DM > ACTION DIAL > Action Dial data incomplete: {data}"
-                        )
-                case "onTouch":
-                    if "index" in data.keys():
-                        self.index = data["index"]
-                        self.checkScript = self.make_check_script()
-                    else:
-                        logger.warning(
-                            f"DM > ACTION DIAL > Action Dial data incomplete: {data}"
-                        )
+                else:
+                    logger.warning("DM > ACTION DIAL > Action Dial data incomplete: %s", data)
+
+            case "onTouch":
+                if "index" in data:
+                    self.index = data["index"]
+                    self.checkScript = self.make_check_script()
+                else:
+                    logger.warning("DM > ACTION DIAL > Action Dial data incomplete: %s", data)
+
         return None
 
     def make_check_script(self):
-        if self.checks[self.index]:
+        """Build polling script for the currently selected dial check slot."""
+        if self.checks and self.checks[self.index]:
             check_data = self.checks[self.index]
-            checkScript = check_data["check"]
-            checkValue = check_data["checkValue"]
-            if checkScript or checkValue:
+            check_script = check_data["check"]
+            check_value = check_data["checkValue"]
+            if check_script or check_value:
                 script = (
-                    f"{checkScript}\n"
-                    f"data = dict()\n"
+                    f"{check_script}\n"
+                    "data = dict()\n"
                     f"data['id'] = '{self.id}'\n"
-                    f"data['value'] = {checkValue}\n"
-                    f"send_to_controller('dial',data)\n"
+                    f"data['value'] = {check_value}\n"
+                    "send_to_controller('dial',data)\n"
                 )
                 payload = self.attributes_payload()
                 payload["script"] = script
@@ -88,14 +89,16 @@ class ActionDial(Action):
                 return payload
         return None
 
-    def check_change(self, data):
+    def check_change(self, data: dict):
+        """Return update_dial payload when dial value changes."""
         output = None
         if self.value != data["value"]:
-            payload = dict()
-            payload["deviceId"] = self.deviceId
-            payload["id"] = self.id
-            payload["type"] = self.type
-            payload["value"] = str(data["value"])
+            payload = {
+                "deviceId": self.deviceId,
+                "id": self.id,
+                "type": self.type,
+                "value": str(data["value"]),
+            }
             output = {"event": "update_dial", "data": payload}
         self.value = data["value"]
         return output

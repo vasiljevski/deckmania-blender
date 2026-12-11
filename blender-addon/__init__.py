@@ -15,33 +15,31 @@
 #
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
-
 bl_info = {
     "name": "DeckMania for Blender",
     "author": "Kekeljevic Igor, Vasiljevski Nikola",
-    "version": (2, 0, 0, 1),
+    "version": (2, 0, 1, 0),
     "blender": (4, 3, 0),
-    "location": "",
+    "location": "Edit > Preferences > Add-ons > DeckMania for Blender",
     "warning": "",
     "description": "Connect Blender with DeckMania Streamdeck Blender Plugin",
-    "doc_url": "",
+    "doc_url": "https://deckmania.com",
     "category": "System",
 }
 
+from . import logging_setup  # noqa: F401 - ensure handlers are configured first
 from . import preferences
 from . import controller
 
 
 def register():
-    """
-    Register the two main modules: Preferences and Controller.
-    Controller then loads all the others.
-    """
+    """Register Preferences and Controller modules."""
     preferences.register()
     controller.register()
 
 
 def unregister():
+    """Unregister Controller and Preferences modules."""
     preferences.unregister()
     controller.unregister()
 
