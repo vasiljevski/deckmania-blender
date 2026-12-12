@@ -73,9 +73,19 @@ All commands below should be run from the root directory of the plugin (where `p
 
 ## Regression tests
 
-Run `npm test` with Node.js 24 to type-check the plugin and run the test suite.
-The tests simulate Stream Deck devices, Blender feedback and installed profiles.
-They use Node's experimental module mocks and require no connected hardware.
+Run the following commands in `streamdeck-plugin` with Node.js 24 after installing dependencies.
+
+- `npm test` type-checks the plugin and runs all tests, including the action suites.
+- `npm run coverage` also reports line, branch and function coverage under `src/`.
+  The suite requires at least 90% line, 85% branch and 85% function coverage overall.
+- `node --enable-source-maps --test test/actions/dial.test.mjs` runs just the dial tests.
+
+The tests use Node's test runner with isolated Stream Deck, WebSocket and profile
+fixtures. They check serialized messages without opening a network port. No Blender
+instance or physical Stream Deck is required.
+
+The Stream Deck plugin workflow runs the coverage checks and production build
+on Windows and macOS for each pull request. Coverage appears in each job's log.
 
 ## Logging
 

@@ -1,6 +1,7 @@
 {
     "scripts": {
-        "test": "tsc --noEmit && node --experimental-test-module-mocks --test test/*.test.mjs",
+        "test": "tsc --noEmit && node --enable-source-maps --test \"test/**/*.test.mjs\"",
+        "coverage": "tsc --noEmit && node --enable-source-maps --experimental-test-coverage --test-coverage-include=\"src/**/*.ts\" --test-coverage-lines=90 --test-coverage-branches=85 --test-coverage-functions=85 --test \"test/**/*.test.mjs\"",
         "build": "rollup -c",
         "watch": "rollup -c -w --watch.onEnd=\"streamdeck restart com.deckmania.blender\""
     },
