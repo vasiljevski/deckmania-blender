@@ -126,3 +126,25 @@ test("a failed settings write leaves the dial on its previous slot and a retry s
     await fire("onTouchTap");
     assert.deepEqual(messages[1].data, { event: "onTouch", index: 1 });
 });
+
+for (const config of ["[]", "", undefined]) {
+    test("clearing a registered dial removes its checks with config " + JSON.stringify(config), async t => {
+        const { button, messages, receive } = setup(t);
+        const { fire } = button("dial", dialSettings);
+        await fire("onWillAppear");
+        await button("script").fire("onWillAppear");
+        t.mock.timers.tick(400);
+        const initial = messages[0].data;
+        assert.equal(initial.dial.settings.checks.length, 2);
+
+        await fire("onDidReceiveSettings", { settings: { config } });
+        t.mock.timers.tick(400);
+        assert.deepEqual(messages[1], { event: "log_buttons", id: null, data: { script: initial.script } });
+        receive("getButtonsLog", {});
+        assert.deepEqual(messages[2], messages[1]);
+
+        await fire("onDidReceiveSettings", { settings: dialSettings });
+        t.mock.timers.tick(400);
+        assert.deepEqual(messages[3].data, initial);
+    });
+}

@@ -65,10 +65,13 @@ export class Dial extends SingletonAction<DialSettings> {
 
 	private async registerButton(ev: WillAppearEvent<DialSettings> | DidReceiveSettingsEvent<DialSettings>): Promise<void> {
 		const { action, payload: { settings } } = ev;
-		if (!settings.config) return;
 		try {
-			const items: DialSlot[] = JSON.parse(settings.config);
-			if (!items.length) return;
+			const items: DialSlot[] = settings.config ? JSON.parse(settings.config) : [];
+			if (!items.length) {
+				// Only publish a removal if Blender previously had checks for this dial.
+				if (buttons_getById(action.id)) buttons_remove(action.id);
+				return;
+			}
 			const index = selectedIndex(settings, items.length);
 			if (String(index) !== settings.index) {
 				await action.setSettings({ ...settings, index: String(index) });
