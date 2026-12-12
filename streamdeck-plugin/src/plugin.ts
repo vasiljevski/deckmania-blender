@@ -37,7 +37,10 @@ import { isBlenderActive_set } from "./bridge";
 
 import { update_devices, update_profiles_list, update_profile } from "./profiles";
 
-streamDeck.logger.setLevel(LogLevel.TRACE);
+const levels = { ERROR: LogLevel.ERROR, WARN: LogLevel.WARN, INFO: LogLevel.INFO,
+    DEBUG: LogLevel.DEBUG, TRACE: LogLevel.TRACE };
+const configuredLevel = process.env.DECKMANIA_LOG_LEVEL?.trim().toUpperCase();
+streamDeck.logger.setLevel(Object.entries(levels).find(([name]) => name === configuredLevel)?.[1] ?? LogLevel.WARN);
 
 // Registracija akcija
 streamDeck.actions.registerAction(new Script());
