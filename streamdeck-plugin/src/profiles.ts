@@ -34,7 +34,7 @@ let profiles = [];
 
 
 /*
-Mapira tip uređaja na njegov "Model" string iz manifest.json
+Maps the device type to its "Model" string from manifest.json
 */
 function get_model_codes_for_type(type: number): string[] {
     switch (type) {
@@ -77,7 +77,7 @@ export async function update_profile(page?: number): Promise<void> {
                 continue;
             }
 
-            // Filtriraj sve DeckMania profile čiji model sadrži neki od kôdova
+            // Filter DeckMania profiles whose model contains one of the codes
             const profilesForDevice = installedProfiles.filter(p =>
                 p.installedBy === "com.deckmania.blender" &&
                 modelCodes.some(code => p.model.includes(code))
@@ -88,7 +88,7 @@ export async function update_profile(page?: number): Promise<void> {
                 continue;
             }
 
-            // Uzmi profil sa najvise strana
+            // Select the profile with the most pages
             const bestProfile = profilesForDevice.reduce((a, b) =>
                 a.numPages >= b.numPages ? a : b
             );
@@ -102,7 +102,7 @@ export async function update_profile(page?: number): Promise<void> {
                     await streamDeck.profiles.switchToProfile(deviceId);
                     streamDeck.logger.info(`🔁 Reset profile for ${deviceName}`);
                 } else {
-                    // Ako postoji strana prebaci, ako ne postoji prebaci na 0
+                    // Switch to the page if it exists; otherwise, switch to page 0
                     if(page >= bestProfile.numPages ){
                         page = 0;
                     }

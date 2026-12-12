@@ -101,7 +101,7 @@ streamDeck.system.onApplicationDidLaunch((ev: ApplicationDidLaunchEvent) => {
 });
 
 streamDeck.system.onApplicationDidTerminate((ev: ApplicationDidTerminateEvent) => {
-	/*Kada fajrontira Blender da resetuje profil*/
+	/*When Blender terminates, reset the profile*/
     streamDeck.logger.info("Blender did terminated, reset profile...");
     (async () => {
         await update_profile(); // Enable Stream Deck automatic profile switching

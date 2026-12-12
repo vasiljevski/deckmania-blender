@@ -72,7 +72,7 @@ export class Dialog extends SingletonAction<DialogSettings> {
 	}
 
 	override async onDidReceiveSettings(ev: DidReceiveSettingsEvent<DialogSettings>): Promise<void> {
-		/*Koristi se samo da updejtuje buttons*/
+		/*Used only to update buttons*/
 		const deviceId:string = ev.action.device.id;
 		const id:string = ev.action.id;
 		const coords:any = ev.action.coordinates;

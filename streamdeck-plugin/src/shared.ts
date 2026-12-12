@@ -28,7 +28,7 @@ export let logButtonsTimer: NodeJS.Timeout | null = null;
 export const bridge_emitter:EventEmitter = new EventEmitter();
 
 export function logButtons_send(): void{
-	/*Da posalje buttos u Blender*/
+	/*Send buttons to Blender*/
 	streamDeck.logger.info(`=====> Buttons Send`);
 	// Send a message to the server
 	bridge_emitter.emit('send_to_blender', 'log_buttons', buttons_get(), null);
