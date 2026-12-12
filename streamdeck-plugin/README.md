@@ -1,6 +1,6 @@
 # DeckMania Stream Deck Plugin
 
-Source code for the DeckMania for Blender Elgato Stream Deck plugin. Built with TypeScript on the official Node.js Stream Deck SDK (`@elgato/streamdeck` v1.2.1), this plugin acts as the bridge between your Stream Deck hardware/mobile app and the Blender Python add-on.
+Source code for the DeckMania for Blender Elgato Stream Deck plugin. Built with TypeScript on the official Node.js Stream Deck SDK (`@elgato/streamdeck` 1.x), this plugin acts as the bridge between your Stream Deck hardware/mobile app and the Blender Python add-on.
 
 ## Overview and architecture
 
@@ -12,8 +12,8 @@ Source code for the DeckMania for Blender Elgato Stream Deck plugin. Built with 
 
 To build and run the plugin from source, ensure you have the following installed:
 
-- Node.js 20 or newer
-- Elgato Stream Deck Software 7.0 or newer
+- Node.js 24 (matches the plugin runtime)
+- Elgato Stream Deck Software 7.1 or newer
 - Elgato Stream Deck CLI, installed globally with `npm install -g @elgato/cli`
 
 ## Project structure
@@ -70,6 +70,18 @@ All commands below should be run from the root directory of the plugin (where `p
    ```bash
    streamdeck pack com.deckmania.blender.sdPlugin
    ```
+
+## Regression tests
+
+Run `npm test` with Node.js 24 to type-check the plugin and run the test suite.
+The tests simulate Stream Deck devices, Blender feedback and installed profiles.
+They use Node's experimental module mocks and require no connected hardware.
+
+## Logging
+
+The plugin defaults to WARN. Set the environment variable DECKMANIA_LOG_LEVEL
+before starting Stream Deck to choose ERROR, WARN, INFO, DEBUG, or TRACE.
+Verbose levels may include button settings and scripts.
 
 ## Communication protocol
 

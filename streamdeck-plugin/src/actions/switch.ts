@@ -18,6 +18,8 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+import type { Feedback } from "../protocol";
+import type { KeyAction } from "@elgato/streamdeck";
 import streamDeck, 
 	{ 
 		action, 
@@ -31,18 +33,18 @@ import streamDeck,
 
 import { buttons_add, buttons_remove, bridge_emitter } from "./../shared";
 
-export async function update_switch(update_data:any, action:any): Promise<void>{
+export async function update_switch(update_data: Feedback<0 | 1>, action: KeyAction): Promise<void>{
 	await action.setState(update_data['value']);
 }
 
 @action({ UUID: "com.deckmania.blender.switch" })
 export class Switch extends SingletonAction<SwitchSettings> {
 
-	override async onWillAppear(ev: WillAppearEvent<SwitchSettings>): Promise<void> {
+	private async registerButton(ev: WillAppearEvent<SwitchSettings> | DidReceiveSettingsEvent<SwitchSettings>): Promise<void> {
 		const deviceId:string = ev.action.device.id;
 		const id:string = ev.action.id;
-		const coords:any = ev.action.coordinates;
-		const type:string = ev.action.manifestId;	
+		const coords = ev.action.coordinates;
+		const type:string = ev.action.manifestId;
 		const settings:SwitchSettings = ev.payload.settings;
 		const button_settings:SwitchSettings = {};
 		button_settings["area"] = settings.area ?? 'CURSOR';
@@ -50,6 +52,10 @@ export class Switch extends SingletonAction<SwitchSettings> {
 		button_settings["stateVar"] = settings.stateVar ?? '';
 		buttons_add(deviceId, id, coords, type, button_settings);
 		
+	}
+
+	override async onWillAppear(ev: WillAppearEvent<SwitchSettings>): Promise<void> {
+		await this.registerButton(ev);
 	}
 
 	override async onWillDisappear(ev: WillDisappearEvent<SwitchSettings>): Promise<void> {
@@ -62,7 +68,7 @@ export class Switch extends SingletonAction<SwitchSettings> {
 		const settings:SwitchSettings = ev.payload.settings;
 		// Since the default value setting doesn't work, set them here.
 		settings.area = settings.area ?? "CURSOR";
-		let script:any = '';
+		let script: string | undefined;
 		if(ev.payload.state === 0){
 			script = settings['if_off_code'];
 		}else{
@@ -72,17 +78,7 @@ export class Switch extends SingletonAction<SwitchSettings> {
 	}
 
 	override async onDidReceiveSettings(ev: DidReceiveSettingsEvent<SwitchSettings>): Promise<void> {
-		const deviceId:string = ev.action.device.id;
-		const id:string = ev.action.id;
-		const coords:any = ev.action.coordinates;
-		const type:string = ev.action.manifestId;	
-		const settings:SwitchSettings = ev.payload.settings;
-
-		const button_settings:SwitchSettings = {};
-		button_settings["area"] = settings.area ?? 'CURSOR';
-		button_settings["stateScript"] = settings.stateScript ?? '';
-		button_settings["stateVar"] = settings.stateVar ?? '';
-		buttons_add(deviceId, id, coords, type, button_settings);
+		await this.registerButton(ev);
 	}
 
 	

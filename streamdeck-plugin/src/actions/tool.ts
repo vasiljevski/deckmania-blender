@@ -33,7 +33,7 @@ import { buttons_add, buttons_remove, buttons_get, bridge_emitter } from "./../s
 
 const tools_icons_folder:string = './ui/libs/tool/icons/';
 
-export async function update_tool(update_data: any): Promise<void> {
+export async function update_tool(update_data: string[]): Promise<void> {
 	/*
 	Highlights the button with the active tool.
 	Iterates through buttons and finds "com.deckmania.blender.tool",
@@ -47,8 +47,8 @@ export async function update_tool(update_data: any): Promise<void> {
 		// Check if the button has the expected type and settings
 		if (button.type === "com.deckmania.blender.tool") {
 			// Find the action that corresponds to this button ID
-			const action:any = streamDeck.actions.find((a: any) => a.id === b_id);
-			if (action) {
+			const action = streamDeck.actions.find((a) => a.id === b_id);
+			if (action?.isKey()) {
 				const state = (update_data.includes(b_id)) ? 1 : 0;
 				await action.setState(state);
 			}
@@ -59,12 +59,20 @@ export async function update_tool(update_data: any): Promise<void> {
 @action({ UUID: "com.deckmania.blender.tool" })
 export class Tool extends SingletonAction<ToolSettings> {
 
-	override async onWillAppear(ev: WillAppearEvent<ToolSettings>): Promise<void> {
+	private async registerButton(ev: WillAppearEvent<ToolSettings> | DidReceiveSettingsEvent<ToolSettings>): Promise<void> {
 		const deviceId:string = ev.action.device.id;
 		const id:string = ev.action.id;
-		const coords:any = ev.action.coordinates;
+		const coords = ev.action.coordinates;
 		const type:string = ev.action.manifestId;
-		const settings:ToolSettings = ev.payload.settings;
+		let settings = ev.payload.settings;
+		if (settings.preset != null) {
+			const preset: ToolSettings = JSON.parse(settings.preset);
+			settings = {
+				name: preset.name, icon: preset.icon, area: preset.area,
+				if_condition: preset.if_condition, script: preset.script
+			};
+			await ev.action.setSettings(settings);
+		}
 		await ev.action.setImage(tools_icons_folder+'default/'+settings.icon, {
 			target: Target.HardwareAndSoftware,
 			state: 0,
@@ -75,15 +83,15 @@ export class Tool extends SingletonAction<ToolSettings> {
 		});
 		const name:string = settings.name ?? '';
 		await ev.action.setTitle(name);
-		// Always start in the off state
-		const action:any = streamDeck.actions.find((a: any) => a.id === id);
-		if (action) {
-			await action.setState(0);
-		}
 		const button_settings:ToolSettings = {};
 		button_settings["area"] = settings.area ?? 'CURSOR';
 		button_settings["if_condition"] = settings.if_condition ?? '';
 		buttons_add(deviceId, id, coords, type, button_settings);
+	}
+
+	override async onWillAppear(ev: WillAppearEvent<ToolSettings>): Promise<void> {
+		await this.registerButton(ev);
+		if (ev.action.isKey()) await ev.action.setState(0);
 	}
 
 	override async onWillDisappear(ev: WillDisappearEvent<ToolSettings>): Promise<void> {
@@ -98,47 +106,7 @@ export class Tool extends SingletonAction<ToolSettings> {
 	}
 
 	override async onDidReceiveSettings(ev: DidReceiveSettingsEvent<ToolSettings>): Promise<void> {
-		/*Automatically updates the icons for both states, the name, and input values*/
-		const deviceId:string = ev.action.device.id;
-		const id:string = ev.action.id;
-		const coords:any = ev.action.coordinates;
-		const type:string = ev.action.manifestId;	
-		const settings:ToolSettings = ev.payload.settings;
-		/*
-        If a preset value is set, it will update the rest.
-        Preset is intentionally excluded from setSettings, because otherwise it would change it to undefined.
-        This way it will update the values for the others only once,
-        otherwise it would overwrite them every time.
-    	*/
-		let icon:any = "";
-		if (settings.preset !== null && settings.preset !== undefined) {
-			let preset:any = JSON.parse(settings.preset);
-			await ev.action.setSettings({
-				name: preset.name,
-				icon: preset.icon,
-				area: preset.area,
-				if_condition: preset.if_condition,
-				script: preset.script
-			});
-			icon = preset.icon;
-		}else{
-			icon = settings.icon;
-		}
-		await ev.action.setImage(tools_icons_folder+'default/'+icon, {
-			target: Target.HardwareAndSoftware,
-			state: 0,
-		});
-		await ev.action.setImage(tools_icons_folder+'on/'+icon, {
-			target: Target.HardwareAndSoftware,
-			state: 1,
-		});
-		const name:string = settings.name ?? '';
-		await ev.action.setTitle(name);
-		// Update the button; adding it will overwrite the existing entry
-		const button_settings:ToolSettings = {};
-		button_settings["area"] = settings.area ?? 'CURSOR';
-		button_settings["if_condition"] = settings.if_condition ?? '';
-		buttons_add(deviceId, id, coords, type, button_settings);
+		await this.registerButton(ev);
 	}
 
 }

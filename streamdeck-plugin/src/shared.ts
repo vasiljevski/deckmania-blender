@@ -18,14 +18,23 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import streamDeck, {} from "@elgato/streamdeck";
+import type { BridgeEvents, Feedback } from "./protocol";
+import streamDeck, { type Coordinates, type JsonObject, type KeyAction, type DialAction } from "@elgato/streamdeck";
 import { EventEmitter } from 'events';
 
-export let buttons: { [key: string]: any } = {};
+type Button = {
+	deviceId: string;
+	id: string;
+	coords: Coordinates | undefined;
+	type: string;
+	settings: JsonObject;
+};
+
+const buttons: Record<string, Button> = {};
 export let logButtonsTimer: NodeJS.Timeout | null = null;
 
 /* Event Emitter used to avoid circular dependencies among scripts */
-export const bridge_emitter:EventEmitter = new EventEmitter();
+export const bridge_emitter = new EventEmitter<BridgeEvents>();
 
 export function logButtons_send(): void{
 	/*Send buttons to Blender*/
@@ -34,32 +43,14 @@ export function logButtons_send(): void{
 	bridge_emitter.emit('send_to_blender', 'log_buttons', buttons_get(), null);
 }
 
-function logButtons_stop(): void{
-	/* 
-	Upon timer expiration, clear the timeout and initiate sending the buttons to Blender 
-    */
-	if (logButtonsTimer !== null) {
-		streamDeck.logger.info(`Log Buttons > Stop`);
-		clearTimeout(logButtonsTimer);
+// Wait for 400 ms of inactivity before publishing the new button collection.
+export function logButtons_start(): void {
+	if (logButtonsTimer !== null) clearTimeout(logButtonsTimer);
+	logButtonsTimer = setTimeout(() => {
 		logButtonsTimer = null;
 		logButtons_send();
-	}
+	}, 400);
 }
-
-export async function logButtons_start(): Promise<void>{
-	/*
-	When buttons change, it initiates sending the buttons to Blender.
-	I couldn't find a mechanism to determine when the process
-	of new buttons appearing started and when it finished,
-	so when any button appears, changes, or disappears, I activate
-	a 400-millisecond timer, after which it sends the change to Blender.
-    */
-	streamDeck.logger.info(`Log Buttons > Start`);
-	if (logButtonsTimer === null) {
-		streamDeck.logger.info(`Log Buttons > Start`);
-		logButtonsTimer = setTimeout(logButtons_stop, 400);
-	}
-}   
 
 export function buttons_add(
 	/*
@@ -67,9 +58,9 @@ export function buttons_add(
     */
    	deviceId:string,
 	id:string, 
-	coords:any, 
+	coords: Coordinates | undefined,
 	type:string, 
-	settings:any, 
+	settings: JsonObject,
 ): void{
 	let button = {
 		"deviceId": deviceId,
@@ -106,7 +97,7 @@ export function buttons_get(){
 	return buttons;
 }
 
-export async function button_show(update_data:any, action:any): Promise<void>{
+export async function button_show(update_data: Feedback<"ok" | "alert">, action: DialAction | KeyAction): Promise<void>{
 	/*
 	Handling button feedback, mostly to display an alert for an error.
     */
@@ -115,7 +106,7 @@ export async function button_show(update_data:any, action:any): Promise<void>{
 			await action.showAlert();
 			break;
 		case 'ok':
-			await action.showOk();
+			if (action.isKey()) await action.showOk();
 			break;
 	}
 }

@@ -1,5 +1,6 @@
 {
     "scripts": {
+        "test": "tsc --noEmit && node --experimental-test-module-mocks --test test/*.test.mjs",
         "build": "rollup -c",
         "watch": "rollup -c -w --watch.onEnd=\"streamdeck restart com.deckmania.blender\""
     },
@@ -18,6 +19,7 @@
         "typescript": "^5.2.2"
     },
     "dependencies": {
-        "@elgato/streamdeck": "^1.0.0"
+        "@elgato/streamdeck": "^1.0.0",
+        "ws": "^8.23.2"
     }
 }

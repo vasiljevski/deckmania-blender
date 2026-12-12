@@ -21,8 +21,7 @@
 import streamDeck, { 
 	LogLevel,
 	ApplicationDidLaunchEvent, 
-	ApplicationDidTerminateEvent,
-	DeviceDidConnectEvent
+	ApplicationDidTerminateEvent
 } from "@elgato/streamdeck";
 
 import { Script } from "./actions/script";
@@ -32,13 +31,17 @@ import { Switch, update_switch } from "./actions/switch";
 import { Dialog, update_dialog } from "./actions/dialog";
 import { Pie, update_pie } from "./actions/pie";
 
-import { bridge_emitter, button_show, logButtons_start } from "./shared";
+import type { ActionUpdate } from "./protocol";
+import { bridge_emitter, button_show } from "./shared";
 
 import { isBlenderActive_set } from "./bridge";
 
 import { update_devices, update_profiles_list, update_profile } from "./profiles";
 
-streamDeck.logger.setLevel(LogLevel.TRACE);
+const levels = { ERROR: LogLevel.ERROR, WARN: LogLevel.WARN, INFO: LogLevel.INFO,
+    DEBUG: LogLevel.DEBUG, TRACE: LogLevel.TRACE };
+const configuredLevel = process.env.DECKMANIA_LOG_LEVEL?.trim().toUpperCase();
+streamDeck.logger.setLevel(Object.entries(levels).find(([name]) => name === configuredLevel)?.[1] ?? LogLevel.WARN);
 
 // Registracija akcija
 streamDeck.actions.registerAction(new Script());
@@ -49,32 +52,34 @@ streamDeck.actions.registerAction(new Dialog());
 streamDeck.actions.registerAction(new Pie());
 
 
-bridge_emitter.on('update_actions', (event:string, data:any, action:any) => {
-    /*
-    Listens for requests to update the buttons.
-    Button Show is used to display an alert on the button when an error occurs.
-    */
-    streamDeck.logger.info(`Bridge > Update Actions: ${event}`);
-    switch (event) {
-        case 'update_tool':
-            update_tool(data);
+async function updateAction(update: ActionUpdate): Promise<void> {
+    if (update.event === "update_tool") return update_tool(update.data);
+    const action = streamDeck.actions.find(candidate => candidate.id === update.data.id);
+    if (!action) return;
+
+    switch (update.event) {
+        case "update_dial":
+            if (action.isDial()) await update_dial(update.data, action);
             break;
-        case 'update_dial':
-            update_dial(data, action);
+        case "update_switch":
+            if (action.isKey()) await update_switch(update.data, action);
             break;
-        case 'update_switch':
-            update_switch(data, action);
+        case "update_dialog":
+            if (action.isKey()) await update_dialog(update.data, action);
             break;
-        case 'update_dialog':
-            update_dialog(data, action);
+        case "update_pie":
+            if (action.isKey()) await update_pie(update.data, action);
             break;
-        case 'update_pie':
-            update_pie(data, action);
-            break;
-        case 'button_show':
-            button_show(data, action);
+        case "button_show":
+            await button_show(update.data, action);
             break;
     }
+}
+
+bridge_emitter.on("update_actions", update => {
+    updateAction(update).catch(err => {
+        streamDeck.logger.error("Failed to apply Blender update", update.event, err);
+    });
 });
 
 bridge_emitter.on('isBlenderActive', (state:boolean | undefined = undefined) => {
@@ -111,14 +116,12 @@ streamDeck.system.onApplicationDidTerminate((ev: ApplicationDidTerminateEvent) =
 });
 
 
-streamDeck.devices.onDeviceDidConnect((ev: DeviceDidConnectEvent) => {
-    /*Collect connected Stream Deck devices*/
-    const { id, isConnected, name, size, type } = ev.device;
-    update_devices(id, isConnected, name, size, type);
+streamDeck.devices.onDeviceDidConnect(({ device }) => {
+    update_devices(device.id, device.isConnected, device.name, device.type);
 });
 
-
-
-
+streamDeck.devices.onDeviceDidDisconnect(({ device }) => {
+    update_devices(device.id, false, device.name, device.type);
+});
 
 streamDeck.connect();

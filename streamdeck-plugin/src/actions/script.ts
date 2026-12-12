@@ -42,15 +42,19 @@ export class Script extends SingletonAction<ScriptSettings> {
 		bridge_emitter.emit('send_to_blender', 'script', data, id);
 	}
 
-	override async onWillAppear(ev: WillAppearEvent<ScriptSettings>): Promise<void> {
+	private async registerButton(ev: WillAppearEvent<ScriptSettings> | DidReceiveSettingsEvent<ScriptSettings>): Promise<void> {
 		const deviceId:string = ev.action.device.id;
 		const id:string = ev.action.id;
-		const coords:any = ev.action.coordinates;
-		const type:string = ev.action.manifestId;	
+		const coords = ev.action.coordinates;
+		const type:string = ev.action.manifestId;
 		const settings:ScriptSettings = ev.payload.settings;
-		const button_settings:any = {};
+		const button_settings:ScriptSettings = {};
 		button_settings["area"] = settings.area ?? 'CURSOR';
 		buttons_add(deviceId, id, coords, type, button_settings);
+	}
+
+	override async onWillAppear(ev: WillAppearEvent<ScriptSettings>): Promise<void> {
+		await this.registerButton(ev);
 	}
 
 	override async onWillDisappear(ev: WillDisappearEvent<ScriptSettings>): Promise<void> {
@@ -59,14 +63,7 @@ export class Script extends SingletonAction<ScriptSettings> {
 	}
 
 	override async onDidReceiveSettings(ev: DidReceiveSettingsEvent<ScriptSettings>): Promise<void> {
-		const deviceId:string = ev.action.device.id;
-		const id:string = ev.action.id;
-		const coords:any = ev.action.coordinates;
-		const type:string = ev.action.manifestId;	
-		const settings:ScriptSettings = ev.payload.settings;
-		const button_settings:any = {};
-		button_settings["area"] = settings.area ?? 'CURSOR';
-		buttons_add(deviceId, id, coords, type, button_settings);
+		await this.registerButton(ev);
 	}
 
 }

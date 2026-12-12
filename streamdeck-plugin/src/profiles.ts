@@ -29,9 +29,35 @@ import * as fs from "fs/promises";
 import { bridge_emitter, logButtons_start } from "./shared";
 
 const base_profile_name:string = "DeckMania Blender"
-let devices: { [key: string]: any }[] = [];
-let profiles = [];
+const devices = new Map<string, { id: string; name: string; type: number }>();
+type InstalledProfile = {
+    folder: string;
+    model: string;
+    installedBy: string;
+    name: string;
+    preconfigured: string;
+    numPages: number;
+};
 
+// Concurrent callers share one scan. Publish only complete, successful results.
+let profiles: InstalledProfile[] | undefined;
+let scanning: Promise<InstalledProfile[]> | undefined;
+
+function loadProfiles(refresh = false): Promise<InstalledProfile[]> {
+    if (scanning) return scanning;
+    if (!refresh && profiles) return Promise.resolve(profiles);
+    scanning = get_installed_profiles()
+        .then(result => {
+            profiles = result.length ? result : undefined;
+            return result;
+        })
+        .catch(err => {
+            streamDeck.logger.error("Unable to read profiles", err);
+            return profiles ?? [];
+        })
+        .finally(() => { scanning = undefined; });
+    return scanning;
+}
 
 /*
 Maps the device type to its "Model" string from manifest.json
@@ -56,16 +82,16 @@ function get_model_codes_for_type(type: number): string[] {
 export async function update_profile(page?: number): Promise<void> {
 
     try {
-        const installedProfiles = await get_installed_profiles();
+        const installedProfiles = await loadProfiles();
         
-        if (devices.length === 0 || installedProfiles.length === 0) {
+        if (devices.size === 0 || installedProfiles.length === 0) {
             streamDeck.logger.info("No devices or profiles yet, skipping profile switch");
-            streamDeck.logger.info(`Devices count: ${devices.length}`);
+            streamDeck.logger.info(`Devices count: ${devices.size}`);
             streamDeck.logger.info(`Profiles count: ${installedProfiles.length}`);
             return;
         }
 
-        for (const device of devices) {
+        for (const device of devices.values()) {
             const deviceId = device.id;
             const deviceType = device?.type;
             const deviceName = device?.name || "Unknown Device";
@@ -103,12 +129,10 @@ export async function update_profile(page?: number): Promise<void> {
                     streamDeck.logger.info(`🔁 Reset profile for ${deviceName}`);
                 } else {
                     // Switch to the page if it exists; otherwise, switch to page 0
-                    if(page >= bestProfile.numPages ){
-                        page = 0;
-                    }
-                    await streamDeck.profiles.switchToProfile(deviceId, bestProfile.preconfigured, page);
+                    const targetPage = page >= bestProfile.numPages ? 0 : page;
+                    await streamDeck.profiles.switchToProfile(deviceId, bestProfile.preconfigured, targetPage);
                     streamDeck.logger.info(
-                        `✅ Switched '${bestProfile.name}' (${bestProfile.model}, ${bestProfile.numPages} pages) on ${deviceName} to page ${page}`
+                        `✅ Switched '${bestProfile.name}' (${bestProfile.model}, ${bestProfile.numPages} pages) on ${deviceName} to page ${targetPage}`
                     );
                 }
             } catch (err) {
@@ -149,51 +173,38 @@ async function get_installed_profiles() {
         return [];
     }
 
-    try {
-        // Check if folder exists
-        await fs.access(baseDir);
-    } catch {
-        console.warn("ProfilesV2 folder not found:", baseDir);
-        return [];
-    }
+    const profiles: InstalledProfile[] = [];
+    const folders = await fs.readdir(baseDir, { withFileTypes: true });
 
-    profiles = [];
-    
-    try {
-        const folders = await fs.readdir(baseDir, { withFileTypes: true });
+    for (const dir of folders) {
+        if (!dir.isDirectory()) continue;
 
-        for (const dir of folders) {
-            if (!dir.isDirectory()) continue;
+        const manifestPath = path.join(baseDir, dir.name, "manifest.json");
 
-            const manifestPath = path.join(baseDir, dir.name, "manifest.json");
+        try {
+            const manifestData = await fs.readFile(manifestPath, "utf8");
+            const data = JSON.parse(manifestData);
 
-            try {
-                const manifestData = await fs.readFile(manifestPath, "utf8");
-                const data = JSON.parse(manifestData);
+            const model = data.Device?.Model || "Unknown";
+            const installedBy = data.InstalledByPluginUUID || "Unknown";
+            const name = data.Name || "Unnamed";
+            const preconfigured = data.PreconfiguredName || "—";
 
-                const model = data.Device?.Model || "Unknown";
-                const installedBy = data.InstalledByPluginUUID || "Unknown";
-                const name = data.Name || "Unnamed";
-                const preconfigured = data.PreconfiguredName || "—";
+            const numPages = Array.isArray(data.Pages?.Pages)
+                ? data.Pages.Pages.length
+                : 0;
 
-                const numPages = Array.isArray(data.Pages?.Pages)
-                    ? data.Pages.Pages.length
-                    : 0;
-
-                profiles.push({
-                    folder: dir.name,
-                    model,
-                    installedBy,
-                    name,
-                    preconfigured,
-                    numPages,
-                });
-            } catch {
-                // skip invalid manifests
-            }
+            profiles.push({
+                folder: dir.name,
+                model,
+                installedBy,
+                name,
+                preconfigured,
+                numPages,
+            });
+        } catch {
+            // skip invalid manifests
         }
-    } catch (err) {
-        console.error("Error reading profiles:", err);
     }
     streamDeck.logger.info("### Installed profiles:", JSON.stringify(profiles, null, 2));
 
@@ -201,18 +212,17 @@ async function get_installed_profiles() {
 }
 
 export async function update_profiles_list() {
-    profiles = await get_installed_profiles();
+    await loadProfiles(true);
     streamDeck.logger.info("Profiles updated");
 }
 
-export function update_devices(_id: any, _isConnected: any, _name: any, _size: any, _type: any) {
-    const device = {
-            id: _id,
-            type: _type,
-            name: _name ?? "Unknown",
-        };
-    devices.push(device);
-    streamDeck.logger.info("Device EVENT:", JSON.stringify(device, null, 2));
+export function update_devices(id: string, isConnected: boolean, name: string, type: number) {
+    if (isConnected) {
+        devices.set(id, { id, name, type });
+        profiles = undefined;
+    } else {
+        devices.delete(id);
+    }
 }
 
 // Safe bridge emitter profile update
