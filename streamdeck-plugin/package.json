@@ -1,5 +1,6 @@
 {
     "scripts": {
+        "test": "tsc --noEmit && node --experimental-test-module-mocks --test test/*.test.mjs",
         "build": "rollup -c",
         "watch": "rollup -c -w --watch.onEnd=\"streamdeck restart com.deckmania.blender\""
     },

@@ -71,6 +71,12 @@ All commands below should be run from the root directory of the plugin (where `p
    streamdeck pack com.deckmania.blender.sdPlugin
    ```
 
+## Regression tests
+
+Run `npm test` with Node.js 24 to type-check the plugin and run the test suite.
+The tests simulate Stream Deck devices, Blender feedback and installed profiles.
+They use Node's experimental module mocks and require no connected hardware.
+
 ## Logging
 
 The plugin defaults to WARN. Set the environment variable DECKMANIA_LOG_LEVEL
