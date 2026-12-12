@@ -56,11 +56,11 @@ export class Pie extends SingletonAction<PieSettings> {
 		bridge_emitter.emit('send_to_blender', 'pie', data, id);
 	}
 
-	override async onWillAppear(ev: WillAppearEvent<PieSettings>): Promise<void> {
+	private async registerButton(ev: WillAppearEvent<PieSettings> | DidReceiveSettingsEvent<PieSettings>): Promise<void> {
 		const deviceId:string = ev.action.device.id;
 		const id:string = ev.action.id;
 		const coords:any = ev.action.coordinates;
-		const type:string = ev.action.manifestId;	
+		const type:string = ev.action.manifestId;
 		const settings:PieSettings = ev.payload.settings;
 		const name:string = settings.name ?? '';
 		await ev.action.setTitle(name);
@@ -71,6 +71,10 @@ export class Pie extends SingletonAction<PieSettings> {
 		button_settings["prop"] = settings.prop ?? '';
 		button_settings["config"] = settings.config ?? "";
 		buttons_add(deviceId, id, coords, type, button_settings);
+	}
+
+	override async onWillAppear(ev: WillAppearEvent<PieSettings>): Promise<void> {
+		await this.registerButton(ev);
 	}
 
 	override async onWillDisappear(ev: WillDisappearEvent<PieSettings>): Promise<void> {
@@ -79,20 +83,7 @@ export class Pie extends SingletonAction<PieSettings> {
 	}
 
 	override async onDidReceiveSettings(ev: DidReceiveSettingsEvent<PieSettings>): Promise<void> {
-		const deviceId:string = ev.action.device.id;
-		const id:string = ev.action.id;
-		const coords:any = ev.action.coordinates;
-		const type:string = ev.action.manifestId;	
-		const settings:PieSettings = ev.payload.settings;
-		const name:string = settings.name ?? '';
-		await ev.action.setTitle(name);
-		const button_settings:any = {};
-		button_settings["area"] = settings.area ?? 'CURSOR';
-		button_settings["name"] = settings.name ?? "";
-		button_settings["propScript"] = settings.propScript ?? '';
-		button_settings["prop"] = settings.prop ?? '';
-		button_settings["config"] = settings.config ?? "";
-		buttons_add(deviceId, id, coords, type, button_settings);
+		await this.registerButton(ev);
 	}
 
 }

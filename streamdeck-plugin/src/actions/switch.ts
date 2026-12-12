@@ -38,11 +38,11 @@ export async function update_switch(update_data:any, action:any): Promise<void>{
 @action({ UUID: "com.deckmania.blender.switch" })
 export class Switch extends SingletonAction<SwitchSettings> {
 
-	override async onWillAppear(ev: WillAppearEvent<SwitchSettings>): Promise<void> {
+	private async registerButton(ev: WillAppearEvent<SwitchSettings> | DidReceiveSettingsEvent<SwitchSettings>): Promise<void> {
 		const deviceId:string = ev.action.device.id;
 		const id:string = ev.action.id;
 		const coords:any = ev.action.coordinates;
-		const type:string = ev.action.manifestId;	
+		const type:string = ev.action.manifestId;
 		const settings:SwitchSettings = ev.payload.settings;
 		const button_settings:SwitchSettings = {};
 		button_settings["area"] = settings.area ?? 'CURSOR';
@@ -50,6 +50,10 @@ export class Switch extends SingletonAction<SwitchSettings> {
 		button_settings["stateVar"] = settings.stateVar ?? '';
 		buttons_add(deviceId, id, coords, type, button_settings);
 		
+	}
+
+	override async onWillAppear(ev: WillAppearEvent<SwitchSettings>): Promise<void> {
+		await this.registerButton(ev);
 	}
 
 	override async onWillDisappear(ev: WillDisappearEvent<SwitchSettings>): Promise<void> {
@@ -72,17 +76,7 @@ export class Switch extends SingletonAction<SwitchSettings> {
 	}
 
 	override async onDidReceiveSettings(ev: DidReceiveSettingsEvent<SwitchSettings>): Promise<void> {
-		const deviceId:string = ev.action.device.id;
-		const id:string = ev.action.id;
-		const coords:any = ev.action.coordinates;
-		const type:string = ev.action.manifestId;	
-		const settings:SwitchSettings = ev.payload.settings;
-
-		const button_settings:SwitchSettings = {};
-		button_settings["area"] = settings.area ?? 'CURSOR';
-		button_settings["stateScript"] = settings.stateScript ?? '';
-		button_settings["stateVar"] = settings.stateVar ?? '';
-		buttons_add(deviceId, id, coords, type, button_settings);
+		await this.registerButton(ev);
 	}
 
 	

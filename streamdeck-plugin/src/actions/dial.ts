@@ -40,45 +40,41 @@ export async function update_dial(update_data:any, action:any): Promise<void>{
 }
 
 
+function selectedIndex(settings: DialSettings, count: number): number {
+	const index = Number(settings.index);
+	return Number.isInteger(index) && index >= 0 && index < count ? index : 0;
+}
+
+function slotTitle(items: any[], index: number): string {
+	const prefix = items.length > 1 ? (index + 1) + '|' + items.length + ' ' : '';
+	return prefix + items[index].title;
+}
+
 @action({ UUID: "com.deckmania.blender.dial" })
 export class Dial extends SingletonAction<DialSettings> {
 
-	override async onWillAppear(ev: WillAppearEvent<DialSettings>): Promise<void> {
-		const deviceId:string = ev.action.device.id;
-		const id:string = ev.action.id;
-		const coords:any = ev.action.coordinates;
-		const type:string = ev.action.manifestId;	
-		const settings:DialSettings = ev.payload.settings;
-		if (settings.config) {
-			try {
-				const parsedConfig: any[] = JSON.parse(settings.config);
-				const count:number = parsedConfig.length;
-				if (settings.index){
-					const index = parseInt(settings.index, 10);
-					// UPDATE title
-					if (count>1){
-						await ev.action.setTitle(`${index+1}|${count} ${parsedConfig[index].title}`);
-					}else{
-						await ev.action.setTitle(`${parsedConfig[index].title}`);
-					}
-					
-					let checks:any[] = [];
-					parsedConfig.forEach((item) => {
-						const item_data: { [key: string]: string } = {};
-						item_data["check"] = item.check;
-						item_data["checkValue"] = item.checkValue;
-						checks.push(item_data);
-					});
-					const button_settings:any = {};
-					button_settings["area"] = settings.area ?? 'CURSOR';
-					button_settings["checks"] = checks;
-					button_settings["index"] = settings.index ?? 0;
-					buttons_add(deviceId, id, coords, type, button_settings);
-				}
-			} catch (error) {
-				streamDeck.logger.info("Error parsing JSON:", error);
+	private async registerButton(ev: WillAppearEvent<DialSettings> | DidReceiveSettingsEvent<DialSettings>): Promise<void> {
+		const { action, payload: { settings } } = ev;
+		if (!settings.config) return;
+		try {
+			const items: any[] = JSON.parse(settings.config);
+			if (!items.length) return;
+			const index = selectedIndex(settings, items.length);
+			if (String(index) !== settings.index) {
+				await action.setSettings({ ...settings, index: String(index) });
 			}
+			await action.setTitle(slotTitle(items, index));
+			const checks = items.map(({ check, checkValue }) => ({ check, checkValue }));
+			buttons_add(action.device.id, action.id, action.coordinates, action.manifestId, {
+				area: settings.area ?? 'CURSOR', checks, index
+			});
+		} catch (error) {
+			streamDeck.logger.error('Failed to register dial', error);
 		}
+	}
+
+	override async onWillAppear(ev: WillAppearEvent<DialSettings>): Promise<void> {
+		await this.registerButton(ev);
 	}
 
 	override async onWillDisappear(ev: WillDisappearEvent<DialSettings>): Promise<void> {
@@ -141,27 +137,13 @@ export class Dial extends SingletonAction<DialSettings> {
 	}
 
 	override async onTouchTap(ev: TouchTapEvent<DialSettings>): Promise<void> {
-		/*
-		On touch, update the index in settings.
-        When modifying settings, make sure not to do this inside onDidReceiveSettings,
-        otherwise we will trigger an infinite loop!
-        After the change, update the title as well.
-        Also, send the new index to Blender to generate a new check script.
-		*/
-		const deviceId:string = ev.action.device.id;
-		const id:string = ev.action.id;
-		const coords:any = ev.action.coordinates;
-		const type:string = ev.action.manifestId;
+		const id = ev.action.id;
 		const settings:DialSettings = ev.payload.settings;
 		if (settings.config) {
 			try {
 				const parsedConfig: any[] = JSON.parse(settings.config);
-				const count:number = parsedConfig.length;
-				let index:number = 0;
-				if(settings.index){
-					index = parseInt(settings.index);
-				}
-				index = (index+1) % parsedConfig.length;
+				if (!parsedConfig.length) return;
+				const index = (selectedIndex(settings, parsedConfig.length) + 1) % parsedConfig.length;
 				await ev.action.setSettings({
 					area: settings.area,
 					config: settings.config,
@@ -171,12 +153,7 @@ export class Dial extends SingletonAction<DialSettings> {
 				const button = buttons_getById(id);
 				if (button) button.settings.index = index;
 
-				// UPDATE title
-				if (count>1){
-					await ev.action.setTitle(`${index+1}|${count} ${parsedConfig[index].title}`);
-				}else{
-					await ev.action.setTitle(`${parsedConfig[index].title}`);
-				}
+				await ev.action.setTitle(slotTitle(parsedConfig, index));
 
 				const data: any = {};
 				data["event"] = "onTouch";
@@ -191,53 +168,7 @@ export class Dial extends SingletonAction<DialSettings> {
 	}
 
 	override async onDidReceiveSettings(ev: DidReceiveSettingsEvent<DialSettings>): Promise<void> {
-
-		const deviceId:string = ev.action.device.id;
-		const id:string = ev.action.id;
-		const coords:any = ev.action.coordinates;
-		const type:string = ev.action.manifestId;	
-		const settings:DialSettings = ev.payload.settings;
-		if (settings.config) {
-			try {
-				const parsedConfig: any[] = JSON.parse(settings.config);
-				const count:number = parsedConfig.length;
-				let index:number = 0;
-				if (settings.index !== null && settings.index !== undefined){
-					index = parseInt(settings.index);
-				}
-				if (index >= parsedConfig.length) {
-					index = 0;
-				}
-				if (index.toString() !== settings.index){
-					await ev.action.setSettings({
-						area: settings.area,
-						config: settings.config,
-						index: index.toString()
-					});
-				}
-				// UPDATE title
-				if (count>1){
-					await ev.action.setTitle(`${index+1}|${count} ${parsedConfig[index].title}`);
-				}else{
-					await ev.action.setTitle(`${parsedConfig[index].title}`);
-				}
-
-				let checks:any[] = [];
-				parsedConfig.forEach((item) => {
-					const item_data: { [key: string]: string } = {};
-					item_data["check"] = item.check;
-					item_data["checkValue"] = item.checkValue;
-					checks.push(item_data);
-				});
-				const button_settings:any = {};
-				button_settings["area"] = settings.area ?? 'CURSOR';
-				button_settings["checks"] = checks;
-				button_settings["index"] = index ?? 0;
-				buttons_add(deviceId, id, coords, type, button_settings);
-			} catch (error) {
-				streamDeck.logger.info("Error parsing JSON:", error);
-			}
-		}
+		await this.registerButton(ev);
 	}
 }
 

@@ -37,11 +37,11 @@ export async function update_dialog(update_data:any, action:any): Promise<void>{
 @action({ UUID: "com.deckmania.blender.dialog" })
 export class Dialog extends SingletonAction<DialogSettings> {
 
-	override async onWillAppear(ev: WillAppearEvent<DialogSettings>): Promise<void> {
+	private async registerButton(ev: WillAppearEvent<DialogSettings> | DidReceiveSettingsEvent<DialogSettings>): Promise<void> {
 		const deviceId:string = ev.action.device.id;
 		const id:string = ev.action.id;
 		const coords:any = ev.action.coordinates;
-		const type:string = ev.action.manifestId;	
+		const type:string = ev.action.manifestId;
 		const settings:DialogSettings = ev.payload.settings;
 		const name:string = settings.name ?? '';
 		await ev.action.setTitle(name);
@@ -51,6 +51,10 @@ export class Dialog extends SingletonAction<DialogSettings> {
 		button_settings["propScript"] = settings.propScript ?? '';
 		button_settings["prop"] = settings.prop ?? '';
 		buttons_add(deviceId, id, coords, type, button_settings);
+	}
+
+	override async onWillAppear(ev: WillAppearEvent<DialogSettings>): Promise<void> {
+		await this.registerButton(ev);
 	}
 
 	override async onWillDisappear(ev: WillDisappearEvent<DialogSettings>): Promise<void> {
@@ -72,20 +76,7 @@ export class Dialog extends SingletonAction<DialogSettings> {
 	}
 
 	override async onDidReceiveSettings(ev: DidReceiveSettingsEvent<DialogSettings>): Promise<void> {
-		/*Used only to update buttons*/
-		const deviceId:string = ev.action.device.id;
-		const id:string = ev.action.id;
-		const coords:any = ev.action.coordinates;
-		const type:string = ev.action.manifestId;	
-		const settings:DialogSettings = ev.payload.settings;
-		const name:string = settings.name ?? '';
-		await ev.action.setTitle(name);
-		const button_settings:any = {};
-		button_settings["area"] = settings.area ?? 'CURSOR';
-		button_settings["name"] = name;
-		button_settings["propScript"] = settings.propScript ?? '';
-		button_settings["prop"] = settings.prop ?? '';
-		buttons_add(deviceId, id, coords, type, button_settings);
+		await this.registerButton(ev);
 	}
 
 }
