@@ -18,9 +18,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import streamDeck, { 
-	LogLevel
-} from "@elgato/streamdeck";
+import streamDeck from "@elgato/streamdeck";
 
 
 import * as os from "os";

@@ -34,7 +34,7 @@ import streamDeck,
 
 import { buttons_add, buttons_remove, buttons_getById, bridge_emitter } from "../shared";
 
-export async function update_dial(update_data: Feedback<string>, action: DialAction): Promise<void>{
+export async function update_dial(update_data: Feedback<string>, action: DialAction<DialSettings>): Promise<void>{
 	streamDeck.logger.info('update_dial :', update_data);
 	await action.setFeedback({
 		value: update_data['value'],
@@ -64,6 +64,7 @@ function slotTitle(items: DialSlot[], index: number): string {
 export class Dial extends SingletonAction<DialSettings> {
 
 	private async registerButton(ev: WillAppearEvent<DialSettings> | DidReceiveSettingsEvent<DialSettings>): Promise<void> {
+		if (!ev.action.isDial()) return;
 		const { action, payload: { settings } } = ev;
 		try {
 			const items: DialSlot[] = settings.config ? JSON.parse(settings.config) : [];

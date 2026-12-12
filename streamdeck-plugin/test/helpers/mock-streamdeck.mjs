@@ -29,8 +29,7 @@ export function mockStreamDeck(t) {
     const exports = {
         default: sdk, SingletonAction: class {},
         action: ({ UUID }) => target => { target.uuid = UUID; },
-        Target: { HardwareAndSoftware: 0 },
-        LogLevel: { ERROR: 0, WARN: 1, INFO: 2, DEBUG: 3, TRACE: 4 }
+        Target: { HardwareAndSoftware: 0 }
     };
 
     function button(kind, settings = {}, id = kind) {

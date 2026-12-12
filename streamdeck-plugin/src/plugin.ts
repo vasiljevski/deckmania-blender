@@ -19,7 +19,6 @@
  */
 
 import streamDeck, { 
-	LogLevel,
 	ApplicationDidLaunchEvent, 
 	ApplicationDidTerminateEvent
 } from "@elgato/streamdeck";
@@ -38,10 +37,9 @@ import { isBlenderActive_set } from "./bridge";
 
 import { update_devices, update_profiles_list, update_profile } from "./profiles";
 
-const levels = { ERROR: LogLevel.ERROR, WARN: LogLevel.WARN, INFO: LogLevel.INFO,
-    DEBUG: LogLevel.DEBUG, TRACE: LogLevel.TRACE };
-const configuredLevel = process.env.DECKMANIA_LOG_LEVEL?.trim().toUpperCase();
-streamDeck.logger.setLevel(Object.entries(levels).find(([name]) => name === configuredLevel)?.[1] ?? LogLevel.WARN);
+const levels = ["error", "warn", "info", "debug", "trace"] as const;
+const configuredLevel = process.env.DECKMANIA_LOG_LEVEL?.trim().toLowerCase();
+streamDeck.logger.setLevel(levels.find(level => level === configuredLevel) ?? "warn");
 
 // Registracija akcija
 streamDeck.actions.registerAction(new Script());
@@ -71,7 +69,7 @@ async function updateAction(update: ActionUpdate): Promise<void> {
             if (action.isKey()) await update_pie(update.data, action);
             break;
         case "button_show":
-            await button_show(update.data, action);
+            if (action.isKey() || action.isDial()) await button_show(update.data, action);
             break;
     }
 }

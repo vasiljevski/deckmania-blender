@@ -33,7 +33,7 @@ import streamDeck,
 
 import { buttons_add, buttons_remove, bridge_emitter } from "../shared";
 
-export async function update_pie(update_data: Feedback<string>, action: KeyAction): Promise<void>{
+export async function update_pie(update_data: Feedback<string>, action: KeyAction<PieSettings>): Promise<void>{
 	await action.setTitle(update_data['value']);
 }
 
@@ -59,6 +59,7 @@ export class Pie extends SingletonAction<PieSettings> {
 	}
 
 	private async registerButton(ev: WillAppearEvent<PieSettings> | DidReceiveSettingsEvent<PieSettings>): Promise<void> {
+		if (!ev.action.isKey()) return;
 		const deviceId:string = ev.action.device.id;
 		const id:string = ev.action.id;
 		const coords = ev.action.coordinates;

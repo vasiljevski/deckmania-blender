@@ -1,6 +1,6 @@
 # DeckMania Stream Deck Plugin
 
-Source code for the DeckMania for Blender Elgato Stream Deck plugin. Built with TypeScript on the official Node.js Stream Deck SDK (`@elgato/streamdeck` 1.x), this plugin acts as the bridge between your Stream Deck hardware/mobile app and the Blender Python add-on.
+Source code for the DeckMania for Blender Elgato Stream Deck plugin. Built with TypeScript on the official Node.js Stream Deck SDK (`@elgato/streamdeck` 3.x), this plugin acts as the bridge between your Stream Deck hardware/mobile app and the Blender Python add-on.
 
 ## Overview and architecture
 

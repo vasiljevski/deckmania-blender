@@ -32,7 +32,7 @@ import streamDeck,
 
 import { buttons_add, buttons_remove, bridge_emitter } from "./../shared";
 
-export async function update_dialog(update_data: Feedback<string>, action: KeyAction): Promise<void>{
+export async function update_dialog(update_data: Feedback<string>, action: KeyAction<DialogSettings>): Promise<void>{
 	await action.setTitle(update_data['value']);
 }
 
@@ -40,6 +40,7 @@ export async function update_dialog(update_data: Feedback<string>, action: KeyAc
 export class Dialog extends SingletonAction<DialogSettings> {
 
 	private async registerButton(ev: WillAppearEvent<DialogSettings> | DidReceiveSettingsEvent<DialogSettings>): Promise<void> {
+		if (!ev.action.isKey()) return;
 		const deviceId:string = ev.action.device.id;
 		const id:string = ev.action.id;
 		const coords = ev.action.coordinates;

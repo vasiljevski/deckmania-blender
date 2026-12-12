@@ -33,7 +33,7 @@ import streamDeck,
 
 import { buttons_add, buttons_remove, bridge_emitter } from "./../shared";
 
-export async function update_switch(update_data: Feedback<0 | 1>, action: KeyAction): Promise<void>{
+export async function update_switch(update_data: Feedback<0 | 1>, action: KeyAction<SwitchSettings>): Promise<void>{
 	await action.setState(update_data['value']);
 }
 
