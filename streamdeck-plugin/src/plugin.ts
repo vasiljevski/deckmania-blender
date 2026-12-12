@@ -21,8 +21,7 @@
 import streamDeck, { 
 	LogLevel,
 	ApplicationDidLaunchEvent, 
-	ApplicationDidTerminateEvent,
-	DeviceDidConnectEvent
+	ApplicationDidTerminateEvent
 } from "@elgato/streamdeck";
 
 import { Script } from "./actions/script";
@@ -117,14 +116,12 @@ streamDeck.system.onApplicationDidTerminate((ev: ApplicationDidTerminateEvent) =
 });
 
 
-streamDeck.devices.onDeviceDidConnect((ev: DeviceDidConnectEvent) => {
-    /*Collect connected Stream Deck devices*/
-    const { id, isConnected, name, size, type } = ev.device;
-    update_devices(id, isConnected, name, size, type);
+streamDeck.devices.onDeviceDidConnect(({ device }) => {
+    update_devices(device.id, device.isConnected, device.name, device.type);
 });
 
-
-
-
+streamDeck.devices.onDeviceDidDisconnect(({ device }) => {
+    update_devices(device.id, false, device.name, device.type);
+});
 
 streamDeck.connect();

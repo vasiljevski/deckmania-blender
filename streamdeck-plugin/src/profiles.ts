@@ -29,7 +29,7 @@ import * as fs from "fs/promises";
 import { bridge_emitter, logButtons_start } from "./shared";
 
 const base_profile_name:string = "DeckMania Blender"
-let devices: { [key: string]: any }[] = [];
+const devices = new Map<string, { id: string; name: string; type: number }>();
 let profiles = [];
 
 
@@ -58,14 +58,14 @@ export async function update_profile(page?: number): Promise<void> {
     try {
         const installedProfiles = await get_installed_profiles();
         
-        if (devices.length === 0 || installedProfiles.length === 0) {
+        if (devices.size === 0 || installedProfiles.length === 0) {
             streamDeck.logger.info("No devices or profiles yet, skipping profile switch");
-            streamDeck.logger.info(`Devices count: ${devices.length}`);
+            streamDeck.logger.info(`Devices count: ${devices.size}`);
             streamDeck.logger.info(`Profiles count: ${installedProfiles.length}`);
             return;
         }
 
-        for (const device of devices) {
+        for (const device of devices.values()) {
             const deviceId = device.id;
             const deviceType = device?.type;
             const deviceName = device?.name || "Unknown Device";
@@ -203,14 +203,12 @@ export async function update_profiles_list() {
     streamDeck.logger.info("Profiles updated");
 }
 
-export function update_devices(_id: any, _isConnected: any, _name: any, _size: any, _type: any) {
-    const device = {
-            id: _id,
-            type: _type,
-            name: _name ?? "Unknown",
-        };
-    devices.push(device);
-    streamDeck.logger.info("Device EVENT:", JSON.stringify(device, null, 2));
+export function update_devices(id: string, isConnected: boolean, name: string, type: number) {
+    if (isConnected) {
+        devices.set(id, { id, name, type });
+    } else {
+        devices.delete(id);
+    }
 }
 
 // Safe bridge emitter profile update
