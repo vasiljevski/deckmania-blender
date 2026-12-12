@@ -157,3 +157,38 @@ test("application launch selects page zero and termination restores automatic sw
     await settle();
     assert.deepEqual(calls(switches), [["deck", "mini", 0], ["deck"]]);
 });
+
+test("a device that disconnects during profile discovery receives no switch", async t => {
+    const { scan, disconnect, switches, receive } = withDeck(t);
+    const discovery = Promise.withResolvers();
+    scan.mock.mockImplementationOnce(() => discovery.promise);
+    receive("openPage", { page: 1 });
+    await settle();
+    assert.equal(scan.mock.callCount(), 1);
+    disconnect("deck");
+    discovery.resolve([{ name: "mini", isDirectory: () => true }]);
+    await settle();
+    assert.deepEqual(calls(switches), []);
+});
+
+test("a failed switch on one device does not block the other device", async t => {
+    const { switches, connect, receive, errors } = withDeck(t);
+    connect("large", 2);
+    switches.mock.mockImplementationOnce(async () => { throw new Error("offline"); });
+    receive("openPage", { page: 4 });
+    await settle();
+    assert.deepEqual(calls(switches), [["deck", "mini", 0], ["large", "xl", 4]]);
+    assert.equal(errors.mock.callCount(), 1);
+});
+
+test("reconnecting the same device ID picks up profiles installed while disconnected", async t => {
+    const { switches, connect, disconnect, manifests, receive } = withDeck(t);
+    receive("openPage", { page: 3 });
+    await settle();
+    disconnect("deck");
+    manifests.set("mini", profile("expanded", 5));
+    connect("deck", 1);
+    receive("openPage", { page: 3 });
+    await settle();
+    assert.deepEqual(calls(switches), [["deck", "mini", 0], ["deck", "expanded", 3]]);
+});

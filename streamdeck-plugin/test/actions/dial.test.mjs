@@ -94,3 +94,35 @@ test("Blender updates the dial display value", async t => {
     await settle();
     assert.deepEqual(calls(action.setFeedback), [[{ value: "12.5" }]]);
 });
+
+test("tapping one dial leaves the other dial's script and displayed slot unchanged", async t => {
+    const { button, messages } = setup(t);
+    const first = button("dial", dialSettings, "first");
+    const second = button("dial", dialSettings, "second");
+    await first.fire("onWillAppear");
+    await second.fire("onWillAppear");
+    await first.fire("onTouchTap");
+    await second.fire("onDialUp");
+    assert.deepEqual(messages.at(-1), {
+        id: "second", event: "dial", data: { event: "onPress", onPress: slots[0].onPress }
+    });
+    assert.deepEqual(calls(second.action.setTitle), [["1|2 X"]]);
+    t.mock.timers.tick(400);
+    const log = messages.at(-1).data;
+    assert.equal(log.first.settings.index, 1);
+    assert.equal(log.second.settings.index, 0);
+});
+
+test("a failed settings write leaves the dial on its previous slot and a retry succeeds", async t => {
+    const { button, messages } = setup(t);
+    const { action, fire } = button("dial", dialSettings);
+    await fire("onWillAppear");
+    action.setSettings.mock.mockImplementationOnce(async () => { throw new Error("busy"); });
+    await fire("onTouchTap");
+    assert.deepEqual(messages, []);
+    assert.deepEqual(calls(action.setTitle), [["1|2 X"]]);
+    t.mock.timers.tick(400);
+    assert.equal(messages[0].data.dial.settings.index, 0);
+    await fire("onTouchTap");
+    assert.deepEqual(messages[1].data, { event: "onTouch", index: 1 });
+});

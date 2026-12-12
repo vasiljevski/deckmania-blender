@@ -50,3 +50,17 @@ for (const kind of ["script", "tool", "switch", "dial", "dialog", "pie"]) {
         assert.deepEqual(messages[2].data, {});
     });
 }
+
+test("reusing a key on a new page replaces the previous action in the pending log", async t => {
+    const { button, messages } = setup(t);
+    const old = button("switch", { stateVar: "old_state" }, "key");
+    await old.fire("onWillAppear");
+    t.mock.timers.tick(200);
+    await old.fire("onWillDisappear");
+    await button("script", { area: "NODE_EDITOR" }, "key").fire("onWillAppear");
+    t.mock.timers.tick(400);
+    assert.equal(messages.length, 1);
+    const { key } = messages[0].data;
+    assert.equal(key.type, "com.deckmania.blender.script");
+    assert.deepEqual(key.settings, { area: "NODE_EDITOR" });
+});

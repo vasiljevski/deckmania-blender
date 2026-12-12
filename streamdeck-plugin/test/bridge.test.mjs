@@ -127,3 +127,44 @@ test("openPage reactivates Blender and schedules a fresh button log", async t =>
     t.mock.timers.tick(400);
     assert.deepEqual(messages, [{ event: "log_buttons", data: {}, id: null }]);
 });
+
+test("a failed feedback update does not suppress later updates in the same frame", async t => {
+    const { button, receive, errors } = setup(t);
+    const broken = button("switch", {}, "broken").action;
+    const healthy = button("switch", {}, "healthy").action;
+    broken.setState.mock.mockImplementationOnce(async () => { throw new Error("gone"); });
+    receive("updateStreamdeck", [
+        { event: "update_switch", data: { id: "broken", value: 1 } },
+        { event: "update_switch", data: { id: "healthy", value: 0 } }
+    ]);
+    await settle();
+    assert.equal(errors.mock.callCount(), 1);
+    assert.deepEqual(healthy.setState.mock.calls.map(c => c.arguments), [[0]]);
+});
+
+test("focus loss drops pending logs and a new connection can request the latest settings", async t => {
+    const { button, receive, messages, close, addClient } = setup(t);
+    const key = button("script");
+    await key.fire("onWillAppear");
+    receive("isBlenderActive", { state: false });
+    await key.fire("onDidReceiveSettings", { settings: { area: "IMAGE_EDITOR" } });
+    t.mock.timers.tick(400);
+    assert.deepEqual(messages, []);
+    close();
+    const next = addClient();
+    next.receive("getButtonsLog", {});
+    assert.equal(next.messages.length, 1);
+    assert.equal(next.messages[0].event, "log_buttons");
+    assert.deepEqual(next.messages[0].data.script.settings, { area: "IMAGE_EDITOR" });
+});
+
+test("late feedback cannot update a key after it disappears", async t => {
+    const { button, receive, errors } = setup(t);
+    const key = button("switch");
+    await key.fire("onWillAppear");
+    await key.fire("onWillDisappear");
+    receive("updateStreamdeck", [{ event: "update_switch", data: { id: "switch", value: 1 } }]);
+    await settle();
+    assert.equal(key.action.setState.mock.callCount(), 0);
+    assert.equal(errors.mock.callCount(), 0);
+});

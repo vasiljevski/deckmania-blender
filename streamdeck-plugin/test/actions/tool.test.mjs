@@ -49,3 +49,16 @@ test("tool feedback highlights active IDs, clears inactive tools and leaves othe
     assert.deepEqual(calls(scale.action.setState), [[0], [0], [1], [0]]);
     assert.deepEqual(calls(other.action.setState), []);
 });
+
+test("manual edits after a preset replace both the script and the active tool check", async t => {
+    const { button, messages } = setup(t);
+    const { fire } = button("tool");
+    await fire("onDidReceiveSettings", { settings: { preset: JSON.stringify(preset) } });
+    await fire("onDidReceiveSettings", { settings: {
+        ...preset, script: "custom_move()", if_condition: "is_custom"
+    } });
+    await fire("onKeyDown");
+    t.mock.timers.tick(400);
+    assert.deepEqual(messages[0], { event: "tool", id: "tool", data: { script: "custom_move()" } });
+    assert.equal(messages[1].data.tool.settings.if_condition, "is_custom");
+});
