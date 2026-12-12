@@ -36,7 +36,7 @@ If you do not want to invest in hardware, the Stream Deck mobile app is availabl
 This repository contains the following main components:
 
 - [`streamdeck-plugin`](streamdeck-plugin/) — Elgato Stream Deck plugin source, including TypeScript actions, assets, UI property inspectors, build configuration, and the plugin manifest.
-- [`blender-addon`](blender-addon/) — Blender Python add-on that executes commands, tracks context and modes, and synchronizes state.
+- [`deckmania_streamdeck_blender`](deckmania_streamdeck_blender/) — Blender Python add-on that executes commands, tracks context and modes, and synchronizes state.
 - [`starter-pack`](starter-pack/) — Ready-to-use starter profiles, icons, the user manual, and example resources.
 
 ## Support and community
