@@ -34,32 +34,14 @@ export function logButtons_send(): void{
 	bridge_emitter.emit('send_to_blender', 'log_buttons', buttons_get(), null);
 }
 
-function logButtons_stop(): void{
-	/* 
-	Upon timer expiration, clear the timeout and initiate sending the buttons to Blender 
-    */
-	if (logButtonsTimer !== null) {
-		streamDeck.logger.info(`Log Buttons > Stop`);
-		clearTimeout(logButtonsTimer);
+// Wait for 400 ms of inactivity before publishing the new button collection.
+export function logButtons_start(): void {
+	if (logButtonsTimer !== null) clearTimeout(logButtonsTimer);
+	logButtonsTimer = setTimeout(() => {
 		logButtonsTimer = null;
 		logButtons_send();
-	}
+	}, 400);
 }
-
-export async function logButtons_start(): Promise<void>{
-	/*
-	When buttons change, it initiates sending the buttons to Blender.
-	I couldn't find a mechanism to determine when the process
-	of new buttons appearing started and when it finished,
-	so when any button appears, changes, or disappears, I activate
-	a 400-millisecond timer, after which it sends the change to Blender.
-    */
-	streamDeck.logger.info(`Log Buttons > Start`);
-	if (logButtonsTimer === null) {
-		streamDeck.logger.info(`Log Buttons > Start`);
-		logButtonsTimer = setTimeout(logButtons_stop, 400);
-	}
-}   
 
 export function buttons_add(
 	/*
