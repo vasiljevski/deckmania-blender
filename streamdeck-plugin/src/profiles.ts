@@ -103,12 +103,10 @@ export async function update_profile(page?: number): Promise<void> {
                     streamDeck.logger.info(`🔁 Reset profile for ${deviceName}`);
                 } else {
                     // Switch to the page if it exists; otherwise, switch to page 0
-                    if(page >= bestProfile.numPages ){
-                        page = 0;
-                    }
-                    await streamDeck.profiles.switchToProfile(deviceId, bestProfile.preconfigured, page);
+                    const targetPage = page >= bestProfile.numPages ? 0 : page;
+                    await streamDeck.profiles.switchToProfile(deviceId, bestProfile.preconfigured, targetPage);
                     streamDeck.logger.info(
-                        `✅ Switched '${bestProfile.name}' (${bestProfile.model}, ${bestProfile.numPages} pages) on ${deviceName} to page ${page}`
+                        `✅ Switched '${bestProfile.name}' (${bestProfile.model}, ${bestProfile.numPages} pages) on ${deviceName} to page ${targetPage}`
                     );
                 }
             } catch (err) {
