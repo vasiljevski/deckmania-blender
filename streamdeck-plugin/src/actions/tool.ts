@@ -33,7 +33,7 @@ import { buttons_add, buttons_remove, buttons_get, bridge_emitter } from "./../s
 
 const tools_icons_folder:string = './ui/libs/tool/icons/';
 
-export async function update_tool(update_data: any): Promise<void> {
+export async function update_tool(update_data: string[]): Promise<void> {
 	/*
 	Highlights the button with the active tool.
 	Iterates through buttons and finds "com.deckmania.blender.tool",
@@ -47,8 +47,8 @@ export async function update_tool(update_data: any): Promise<void> {
 		// Check if the button has the expected type and settings
 		if (button.type === "com.deckmania.blender.tool") {
 			// Find the action that corresponds to this button ID
-			const action:any = streamDeck.actions.find((a: any) => a.id === b_id);
-			if (action) {
+			const action = streamDeck.actions.find((a) => a.id === b_id);
+			if (action?.isKey()) {
 				const state = (update_data.includes(b_id)) ? 1 : 0;
 				await action.setState(state);
 			}
@@ -62,7 +62,7 @@ export class Tool extends SingletonAction<ToolSettings> {
 	private async registerButton(ev: WillAppearEvent<ToolSettings> | DidReceiveSettingsEvent<ToolSettings>): Promise<void> {
 		const deviceId:string = ev.action.device.id;
 		const id:string = ev.action.id;
-		const coords:any = ev.action.coordinates;
+		const coords = ev.action.coordinates;
 		const type:string = ev.action.manifestId;
 		let settings = ev.payload.settings;
 		if (settings.preset != null) {

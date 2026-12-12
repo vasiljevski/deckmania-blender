@@ -45,10 +45,10 @@ export class Script extends SingletonAction<ScriptSettings> {
 	private async registerButton(ev: WillAppearEvent<ScriptSettings> | DidReceiveSettingsEvent<ScriptSettings>): Promise<void> {
 		const deviceId:string = ev.action.device.id;
 		const id:string = ev.action.id;
-		const coords:any = ev.action.coordinates;
+		const coords = ev.action.coordinates;
 		const type:string = ev.action.manifestId;
 		const settings:ScriptSettings = ev.payload.settings;
-		const button_settings:any = {};
+		const button_settings:ScriptSettings = {};
 		button_settings["area"] = settings.area ?? 'CURSOR';
 		buttons_add(deviceId, id, coords, type, button_settings);
 	}

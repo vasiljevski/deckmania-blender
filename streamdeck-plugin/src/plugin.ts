@@ -31,7 +31,8 @@ import { Switch, update_switch } from "./actions/switch";
 import { Dialog, update_dialog } from "./actions/dialog";
 import { Pie, update_pie } from "./actions/pie";
 
-import { bridge_emitter, button_show, logButtons_start } from "./shared";
+import type { ActionUpdate } from "./protocol";
+import { bridge_emitter, button_show } from "./shared";
 
 import { isBlenderActive_set } from "./bridge";
 
@@ -51,37 +52,33 @@ streamDeck.actions.registerAction(new Dialog());
 streamDeck.actions.registerAction(new Pie());
 
 
-async function updateAction(event:string, data:any, action:any) {
-    /*
-    Listens for requests to update the buttons.
-    Button Show is used to display an alert on the button when an error occurs.
-    */
-    streamDeck.logger.info(`Bridge > Update Actions: ${event}`);
-    switch (event) {
-        case 'update_tool':
-            await update_tool(data);
+async function updateAction(update: ActionUpdate): Promise<void> {
+    if (update.event === "update_tool") return update_tool(update.data);
+    const action = streamDeck.actions.find(candidate => candidate.id === update.data.id);
+    if (!action) return;
+
+    switch (update.event) {
+        case "update_dial":
+            if (action.isDial()) await update_dial(update.data, action);
             break;
-        case 'update_dial':
-            await update_dial(data, action);
+        case "update_switch":
+            if (action.isKey()) await update_switch(update.data, action);
             break;
-        case 'update_switch':
-            await update_switch(data, action);
+        case "update_dialog":
+            if (action.isKey()) await update_dialog(update.data, action);
             break;
-        case 'update_dialog':
-            await update_dialog(data, action);
+        case "update_pie":
+            if (action.isKey()) await update_pie(update.data, action);
             break;
-        case 'update_pie':
-            await update_pie(data, action);
-            break;
-        case 'button_show':
-            await button_show(data, action);
+        case "button_show":
+            await button_show(update.data, action);
             break;
     }
 }
 
-bridge_emitter.on('update_actions', (event, data, action) => {
-    updateAction(event, data, action).catch(err => {
-        streamDeck.logger.error('Failed to apply Blender update', event, err);
+bridge_emitter.on("update_actions", update => {
+    updateAction(update).catch(err => {
+        streamDeck.logger.error("Failed to apply Blender update", update.event, err);
     });
 });
 

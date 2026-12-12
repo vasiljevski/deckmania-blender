@@ -18,14 +18,23 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import streamDeck, {} from "@elgato/streamdeck";
+import type { BridgeEvents, Feedback } from "./protocol";
+import streamDeck, { type Coordinates, type JsonObject, type KeyAction, type DialAction } from "@elgato/streamdeck";
 import { EventEmitter } from 'events';
 
-export let buttons: { [key: string]: any } = {};
+type Button = {
+	deviceId: string;
+	id: string;
+	coords: Coordinates | undefined;
+	type: string;
+	settings: JsonObject;
+};
+
+const buttons: Record<string, Button> = {};
 export let logButtonsTimer: NodeJS.Timeout | null = null;
 
 /* Event Emitter used to avoid circular dependencies among scripts */
-export const bridge_emitter:EventEmitter = new EventEmitter();
+export const bridge_emitter = new EventEmitter<BridgeEvents>();
 
 export function logButtons_send(): void{
 	/*Send buttons to Blender*/
@@ -49,9 +58,9 @@ export function buttons_add(
     */
    	deviceId:string,
 	id:string, 
-	coords:any, 
+	coords: Coordinates | undefined,
 	type:string, 
-	settings:any, 
+	settings: JsonObject,
 ): void{
 	let button = {
 		"deviceId": deviceId,
@@ -88,7 +97,7 @@ export function buttons_get(){
 	return buttons;
 }
 
-export async function button_show(update_data:any, action:any): Promise<void>{
+export async function button_show(update_data: Feedback<"ok" | "alert">, action: DialAction | KeyAction): Promise<void>{
 	/*
 	Handling button feedback, mostly to display an alert for an error.
     */
@@ -97,7 +106,7 @@ export async function button_show(update_data:any, action:any): Promise<void>{
 			await action.showAlert();
 			break;
 		case 'ok':
-			await action.showOk();
+			if (action.isKey()) await action.showOk();
 			break;
 	}
 }

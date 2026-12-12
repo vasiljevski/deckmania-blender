@@ -24,19 +24,8 @@ import { readFileSync } from 'fs';
 
 import { bridge_emitter, logButtons_send } from './shared';
 
-/*
-The bridge is a WebSocket client.
-When Blender starts, it calls connectWebSocket from ./bridge,
-trying multiple times to connect because the Blender server isn't ready immediately.
-Upon connection, it sends 'connectionStart', {} to Blender.
-When Blender shuts down, the server stops, and the connection closes...
+import { isActionUpdate, isRecord } from "./protocol";
 
-On 'connectionStart', {}, Blender requests to open the appropriate page via openPage.
-Opening the page triggers willAppear, which initiates button logging into buttons.
-When the logging interval expires, it sends the logButtons JSON to Blender.
-*/
-
-// let deviceId:string = "";
 let _port:number = 8080
 const path:string = './port';
 let isBlenderActive:boolean = false;
@@ -54,12 +43,8 @@ try {
     const data = readFileSync(path, 'utf-8');
     _port = parseInt(data)
     streamDeck.logger.info(`\nBridge > Get Port: ${_port.toString()}\n`);
-} catch (err:any) {
-    streamDeck.logger.info('Error reading file:', err.message);
-    // Check if it's a file not found error
-    if (err.code === 'ENOENT') {
-        streamDeck.logger.info('File does not exist');
-    }
+} catch (err) {
+    streamDeck.logger.warn('Using default bridge port', err);
 }
 
 // Server start
@@ -72,66 +57,40 @@ wss.on('connection', function connection(ws) {
 
     ws.on('message', function message(msg) {
         streamDeck.logger.info(`%c<<<----- Bridge > Message from Blender:${String(msg)}`, `color:orange;`);
-        // MSG must be converted to a string, otherwise it receives garbage data
-        let payload;
-        let event;
-        let data;
-        let timestamp;
-        payload = JSON.parse( String(msg) );
-        event = payload["event"];
-        data = payload["data"];
-        if (payload.hasOwnProperty("timestamp")) {
-            let ms = Date.now()-parseInt(payload["timestamp"]);
-            streamDeck.logger.info(`<<<----- Bridge > Received after ${ms}ms.`)
+        let payload: unknown;
+        try {
+            payload = JSON.parse(String(msg));
+        } catch (error) {
+            streamDeck.logger.warn("Ignoring malformed Blender message", error);
+            return;
         }
+        if (!isRecord(payload)) return;
+        const { event, data } = payload;
         switch (event) {
             case "isBlenderActive":
-                streamDeck.logger.info("isBlenderActive", data['state']);
-                bridge_emitter.emit('isBlenderActive', data['state']);
-                isBlenderActive_set(data['state']);
+                if (!isRecord(data) || typeof data.state !== "boolean") return;
+                bridge_emitter.emit("isBlenderActive", data.state);
+                isBlenderActive_set(data.state);
                 break;
             case "openPage":
-                streamDeck.logger.info("Open Page", data['page']);
-                bridge_emitter.emit('update_profile', data['page']);
-                /*
-                When Blender comes back into focus after a pause,
-                it sends an openPage request, serving as an indicator
-                that Blender is active again.
-                */
+                if (!isRecord(data)) return;
+                // Blender returns null when no page rules are configured.
+                const page = data.page === null ? 0 : data.page;
+                if (typeof page !== "number" || !Number.isInteger(page) || page < 0) return;
+                bridge_emitter.emit("update_profile", page);
                 isBlenderActive_set(true);
                 break;
             case "getButtonsLog":
-                streamDeck.logger.info("Get Buttons Log", data['page']);
-                /*
-                This is used if someone really doesn't want to change pages, 
-                but it is still needed to collect the button log for checks to work.
-                */
                 isBlenderActive_set(true);
                 logButtons_send();
                 break;
             case "updateStreamdeck":
-                streamDeck.logger.info("Update StreamDeck", data);
+                if (!Array.isArray(data)) return;
                 for (const item of data) {
-                    const button_id:string = item['data']['id'];
-                    const action:any = streamDeck.actions.find((a: any) => a.id === button_id);
-                    const update_events:string[] = ['update_tool', 'update_dial', 'update_switch', 'update_dialog', 'update_pie', 'button_show'];
-                    if ( update_events.includes(item['event']) ) {
-                        streamDeck.logger.info(`BRIDGE > Update: ${item['event']}`);
-                        switch (item['event']) {
-                            case 'update_tool':
-                                bridge_emitter.emit('update_actions', item['event'], item['data']);
-                                break;
-                            default:
-                                if (action){
-                                    bridge_emitter.emit('update_actions', item['event'], item['data'], action);
-                                }
-                                break;
-                        }
-                    }
+                    if (isActionUpdate(item)) bridge_emitter.emit("update_actions", item);
                 }
                 break;
         }
-        streamDeck.logger.info(`-------------------------------------\n`);
     });
 
 });

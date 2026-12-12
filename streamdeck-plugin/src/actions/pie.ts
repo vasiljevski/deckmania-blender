@@ -18,6 +18,8 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+import type { Feedback } from "../protocol";
+import type { KeyAction } from "@elgato/streamdeck";
 import streamDeck, 
 	{ 
 		action, 
@@ -31,7 +33,7 @@ import streamDeck,
 
 import { buttons_add, buttons_remove, bridge_emitter } from "../shared";
 
-export async function update_pie(update_data:any, action:any): Promise<void>{
+export async function update_pie(update_data: Feedback<string>, action: KeyAction): Promise<void>{
 	await action.setTitle(update_data['value']);
 }
 
@@ -59,12 +61,12 @@ export class Pie extends SingletonAction<PieSettings> {
 	private async registerButton(ev: WillAppearEvent<PieSettings> | DidReceiveSettingsEvent<PieSettings>): Promise<void> {
 		const deviceId:string = ev.action.device.id;
 		const id:string = ev.action.id;
-		const coords:any = ev.action.coordinates;
+		const coords = ev.action.coordinates;
 		const type:string = ev.action.manifestId;
 		const settings:PieSettings = ev.payload.settings;
 		const name:string = settings.name ?? '';
 		await ev.action.setTitle(name);
-		const button_settings:any = {};
+		const button_settings:PieSettings = {};
 		button_settings["area"] = settings.area ?? 'CURSOR';
 		button_settings["name"] = settings.name ?? "";
 		button_settings["propScript"] = settings.propScript ?? '';

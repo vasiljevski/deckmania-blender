@@ -18,6 +18,8 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+import type { Feedback } from "../protocol";
+import type { DialAction } from "@elgato/streamdeck";
 import streamDeck, 
 	{ 
 		action,
@@ -32,7 +34,7 @@ import streamDeck,
 
 import { buttons_add, buttons_remove, buttons_getById, bridge_emitter } from "../shared";
 
-export async function update_dial(update_data:any, action:any): Promise<void>{
+export async function update_dial(update_data: Feedback<string>, action: DialAction): Promise<void>{
 	streamDeck.logger.info('update_dial :', update_data);
 	await action.setFeedback({
 		value: update_data['value'],
@@ -40,12 +42,20 @@ export async function update_dial(update_data:any, action:any): Promise<void>{
 }
 
 
+type DialSlot = {
+	title: string;
+	check: string;
+	checkValue: string;
+	onRotate?: string;
+	onPress?: string;
+};
+
 function selectedIndex(settings: DialSettings, count: number): number {
 	const index = Number(settings.index);
 	return Number.isInteger(index) && index >= 0 && index < count ? index : 0;
 }
 
-function slotTitle(items: any[], index: number): string {
+function slotTitle(items: DialSlot[], index: number): string {
 	const prefix = items.length > 1 ? (index + 1) + '|' + items.length + ' ' : '';
 	return prefix + items[index].title;
 }
@@ -57,7 +67,7 @@ export class Dial extends SingletonAction<DialSettings> {
 		const { action, payload: { settings } } = ev;
 		if (!settings.config) return;
 		try {
-			const items: any[] = JSON.parse(settings.config);
+			const items: DialSlot[] = JSON.parse(settings.config);
 			if (!items.length) return;
 			const index = selectedIndex(settings, items.length);
 			if (String(index) !== settings.index) {
@@ -83,56 +93,25 @@ export class Dial extends SingletonAction<DialSettings> {
 	}
 	
 	override async onDialRotate(ev: DialRotateEvent<DialSettings>): Promise<void> {
-		/*
-		When spinning the dial, ticks are -1, 1, 2...
-		Sends scroll event, property, and value to Blender.
-		*/
-		const id:string = ev.action.id;
-		const settings:DialSettings = ev.payload.settings;
-		const ticks:number = ev.payload.ticks;
-		if (settings.config) {
-			try {
-				const parsedConfig: any[] = JSON.parse(settings.config);
-				let index:number = 0;
-				if(settings.index){
-					index = parseInt(settings.index);
-					const item = parsedConfig[index];
-					if(item.onRotate && item.onRotate !== undefined){
-						const data: any = {};
-						data["event"] = "scroll";
-						data["script"] = `ticks = ${ticks}\n`;
-						data["script"] += `${item.onRotate}\n`;
-						streamDeck.logger.info('onDialRotate :', data);
-						bridge_emitter.emit('send_to_blender', 'dial', data, id);
-					}
-				}
-			} catch (error) {
-				streamDeck.logger.info("Error parsing JSON:", error);
-			}
-		}
+		const item = this.selectedSlot(ev.payload.settings);
+		if (!item?.onRotate) return;
+		const script = 'ticks = ' + ev.payload.ticks + '\n' + item.onRotate + '\n';
+		bridge_emitter.emit('send_to_blender', 'dial', { event: 'scroll', script }, ev.action.id);
 	}
 
 	override async onDialUp(ev: DialUpEvent<DialSettings>): Promise<void> {
-		const id:string = ev.action.id;
-		const settings:DialSettings = ev.payload.settings;
-		if (settings.config) {
-			try {
-				const parsedConfig: any[] = JSON.parse(settings.config);
-				let index:number = 0;
-				if(settings.index){
-					index = parseInt(settings.index);
-					const item = parsedConfig[index];
-					if(item.onPress){
-						const data: any = {};
-						data["event"] = "onPress";
-						data["onPress"] = item.onPress;
-						streamDeck.logger.info('onDialUp :', data);
-						bridge_emitter.emit('send_to_blender', 'dial', data, id);
-					}
-				}
-			} catch (error) {
-				streamDeck.logger.info("Error parsing JSON:", error);
-			}
+		const item = this.selectedSlot(ev.payload.settings);
+		if (!item?.onPress) return;
+		bridge_emitter.emit('send_to_blender', 'dial', { event: 'onPress', onPress: item.onPress }, ev.action.id);
+	}
+
+	private selectedSlot(settings: DialSettings): DialSlot | undefined {
+		if (!settings.config) return;
+		try {
+			const items: DialSlot[] = JSON.parse(settings.config);
+			return items[selectedIndex(settings, items.length)];
+		} catch (error) {
+			streamDeck.logger.error('Invalid dial configuration', error);
 		}
 	}
 
@@ -141,7 +120,7 @@ export class Dial extends SingletonAction<DialSettings> {
 		const settings:DialSettings = ev.payload.settings;
 		if (settings.config) {
 			try {
-				const parsedConfig: any[] = JSON.parse(settings.config);
+				const parsedConfig: DialSlot[] = JSON.parse(settings.config);
 				if (!parsedConfig.length) return;
 				const index = (selectedIndex(settings, parsedConfig.length) + 1) % parsedConfig.length;
 				await ev.action.setSettings({
@@ -155,11 +134,7 @@ export class Dial extends SingletonAction<DialSettings> {
 
 				await ev.action.setTitle(slotTitle(parsedConfig, index));
 
-				const data: any = {};
-				data["event"] = "onTouch";
-				data["index"] = index;
-				streamDeck.logger.info('onTouchTap :', data);
-				bridge_emitter.emit('send_to_blender', 'dial', data, id);
+				bridge_emitter.emit('send_to_blender', 'dial', { event: 'onTouch', index }, id);
 			} catch (error) {
 				streamDeck.logger.info("Error parsing JSON:", error);
 			}
