@@ -1,6 +1,6 @@
 {
 	"Name": "DeckMania for Blender",
-	"Version": "2.0.1.0",
+	"Version": "2.0.1.1",
 	"Author": "Kekeljevic Igor, Vasiljevski Nikola",
 	"Actions": [
 		{
@@ -157,7 +157,7 @@
 			]
 		}
 	],
-	"Category": "DeckMania Blender",
+	"Category": "DeckMania for Blender",
 	"CategoryIcon": "imgs/plugin/category-icon",
 	"CodePath": "bin/plugin.js",
 	"Description": "DeckMania for Blender is a system for connecting Stream Deck devices to Blender.",

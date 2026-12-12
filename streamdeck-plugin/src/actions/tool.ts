@@ -75,7 +75,7 @@ export class Tool extends SingletonAction<ToolSettings> {
 		});
 		const name:string = settings.name ?? '';
 		await ev.action.setTitle(name);
-		// Always start in the off state
+		// Uvek da pocinje sa iskljucenim
 		const action:any = streamDeck.actions.find((a: any) => a.id === id);
 		if (action) {
 			await action.setState(0);
@@ -98,7 +98,7 @@ export class Tool extends SingletonAction<ToolSettings> {
 	}
 
 	override async onDidReceiveSettings(ev: DidReceiveSettingsEvent<ToolSettings>): Promise<void> {
-		/*Automatically updates the icons for both states, the name, and input values*/
+		/*Automatski updejtuje ikonice za oba stanja, naziv, vrednosti inputa*/
 		const deviceId:string = ev.action.device.id;
 		const id:string = ev.action.id;
 		const coords:any = ev.action.coordinates;
@@ -134,7 +134,7 @@ export class Tool extends SingletonAction<ToolSettings> {
 		});
 		const name:string = settings.name ?? '';
 		await ev.action.setTitle(name);
-		// Update the button; adding it will overwrite the existing entry
+		// UPDATE za button, add ce prepisati postojece
 		const button_settings:ToolSettings = {};
 		button_settings["area"] = settings.area ?? 'CURSOR';
 		button_settings["if_condition"] = settings.if_condition ?? '';

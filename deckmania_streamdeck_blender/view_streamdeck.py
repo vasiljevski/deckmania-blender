@@ -48,7 +48,7 @@ try:
     with open(port_path, "r", encoding="utf-8") as file:
         PORT = file.read().strip()
 except FileNotFoundError:
-    PORT = "9999"
+    PORT = "8080"
     logger.warning("DM > SD > PORT > Port file not found. Using default port: %s", PORT)
 
 
