@@ -79,10 +79,9 @@ function get_model_codes_for_type(type: number): string[] {
 /**
  * Finds the most appropriate DeckMania profile for a connected Stream Deck device.
  */
-export async function update_profile(page?: number): Promise<void> {
-
+async function applyProfile(page: number | undefined, refresh: boolean): Promise<void> {
     try {
-        const installedProfiles = await loadProfiles();
+        const installedProfiles = await loadProfiles(refresh);
         
         if (devices.size === 0 || installedProfiles.length === 0) {
             streamDeck.logger.info("No devices or profiles yet, skipping profile switch");
@@ -92,6 +91,8 @@ export async function update_profile(page?: number): Promise<void> {
         }
 
         for (const device of devices.values()) {
+            // Focus may have changed during discovery or the previous device's switch.
+            if (pendingProfile && pendingProfile.page === undefined) return;
             const deviceId = device.id;
             const deviceType = device?.type;
             const deviceName = device?.name || "Unknown Device";
@@ -225,33 +226,30 @@ export function update_devices(id: string, isConnected: boolean, name: string, t
     }
 }
 
-// Safe bridge emitter profile update
-let updateProfileQueue: number | null = null;
-let isUpdatingProfile = false;
+// A request with no page restores automatic switching. Keep it distinct from
+// an empty queue so focus loss can replace a pending page, including page zero.
+let pendingProfile: { page?: number; refresh: boolean } | undefined;
+let switching: Promise<void> | undefined;
 
-async function safeUpdateProfile(page?: number) {
-    if (isUpdatingProfile) {
-        updateProfileQueue = page ?? null;
-        return;
-    }
+export function update_profile(page?: number, refresh = false): Promise<void> {
+    pendingProfile = { page, refresh };
+    switching ??= drainProfileQueue();
+    return switching;
+}
 
-    isUpdatingProfile = true;
+async function drainProfileQueue(): Promise<void> {
     try {
-        await update_profile(page);
-    } catch (err) {
-        streamDeck.logger.error("safeUpdateProfile failed:", err);
-    } finally {
-        isUpdatingProfile = false;
-        if (updateProfileQueue !== null) {
-            const queuedPage = updateProfileQueue;
-            updateProfileQueue = null;
-            safeUpdateProfile(queuedPage);
+        while (pendingProfile) {
+            const { page, refresh } = pendingProfile;
+            pendingProfile = undefined;
+            await applyProfile(page, refresh);
         }
+    } finally {
+        switching = undefined;
     }
 }
 
-bridge_emitter.on('update_profile', (page:number | undefined = undefined) => {
-    streamDeck.logger.info(`\n****** Bridge > Update profile:`, page);
-    safeUpdateProfile(page);
+bridge_emitter.on('update_profile', page => {
+    void update_profile(page);
     logButtons_start();
 });

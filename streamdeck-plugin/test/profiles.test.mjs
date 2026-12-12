@@ -192,3 +192,31 @@ test("reconnecting the same device ID picks up profiles installed while disconne
     await settle();
     assert.deepEqual(calls(switches), [["deck", "mini", 0], ["deck", "expanded", 3]]);
 });
+
+test("losing focus cancels a queued page before the busy switch finishes", async t => {
+    const { switches, receive } = withDeck(t);
+    const busy = Promise.withResolvers();
+    switches.mock.mockImplementationOnce(() => busy.promise);
+    receive("openPage", { page: 1 });
+    await settle();
+    assert.deepEqual(calls(switches), [["deck", "mini", 1]]);
+    receive("openPage", { page: 0 });
+    receive("isBlenderActive", { state: false });
+    await settle();
+    assert.deepEqual(calls(switches), [["deck", "mini", 1]]);
+    busy.resolve();
+    await settle();
+    assert.deepEqual(calls(switches), [["deck", "mini", 1], ["deck"]]);
+});
+
+test("losing focus during launch prevents a delayed switch back to page zero", async t => {
+    const { system, scan, receive, switches } = withDeck(t);
+    const discovery = Promise.withResolvers();
+    scan.mock.mockImplementationOnce(() => discovery.promise);
+    system.emit("launch");
+    await settle();
+    receive("isBlenderActive", { state: false });
+    discovery.resolve([{ name: "mini", isDirectory: () => true }]);
+    await settle();
+    assert.deepEqual(calls(switches), [["deck"]]);
+});

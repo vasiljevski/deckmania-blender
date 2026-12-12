@@ -96,10 +96,8 @@ bridge_emitter.on('isBlenderActive', (state:boolean | undefined = undefined) => 
 
 streamDeck.system.onApplicationDidLaunch((ev: ApplicationDidLaunchEvent) => {
     streamDeck.logger.info("Blender did started...");
-    (async () => {
-        await update_profiles_list();
-        await update_profile(0);
-    })().catch(err => {
+    // Queue the launch before scanning so a later focus reset takes precedence.
+    update_profile(0, true).catch(err => {
         streamDeck.logger.error("Error handling onApplicationDidLaunch:", err);
     });
     isBlenderActive_set(true);
