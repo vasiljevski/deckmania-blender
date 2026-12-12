@@ -122,7 +122,7 @@ wss.on('connection', function connection(ws) {
                                 bridge_emitter.emit('update_actions', item['event'], item['data']);
                                 break;
                             default:
-                                if (action !== null){
+                                if (action){
                                     bridge_emitter.emit('update_actions', item['event'], item['data'], action);
                                 }
                                 break;

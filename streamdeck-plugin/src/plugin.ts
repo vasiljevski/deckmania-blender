@@ -49,7 +49,7 @@ streamDeck.actions.registerAction(new Dialog());
 streamDeck.actions.registerAction(new Pie());
 
 
-bridge_emitter.on('update_actions', (event:string, data:any, action:any) => {
+async function updateAction(event:string, data:any, action:any) {
     /*
     Listens for requests to update the buttons.
     Button Show is used to display an alert on the button when an error occurs.
@@ -57,24 +57,30 @@ bridge_emitter.on('update_actions', (event:string, data:any, action:any) => {
     streamDeck.logger.info(`Bridge > Update Actions: ${event}`);
     switch (event) {
         case 'update_tool':
-            update_tool(data);
+            await update_tool(data);
             break;
         case 'update_dial':
-            update_dial(data, action);
+            await update_dial(data, action);
             break;
         case 'update_switch':
-            update_switch(data, action);
+            await update_switch(data, action);
             break;
         case 'update_dialog':
-            update_dialog(data, action);
+            await update_dialog(data, action);
             break;
         case 'update_pie':
-            update_pie(data, action);
+            await update_pie(data, action);
             break;
         case 'button_show':
-            button_show(data, action);
+            await button_show(data, action);
             break;
     }
+}
+
+bridge_emitter.on('update_actions', (event, data, action) => {
+    updateAction(event, data, action).catch(err => {
+        streamDeck.logger.error('Failed to apply Blender update', event, err);
+    });
 });
 
 bridge_emitter.on('isBlenderActive', (state:boolean | undefined = undefined) => {
