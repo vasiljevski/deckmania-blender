@@ -167,6 +167,9 @@ export class Dial extends SingletonAction<DialSettings> {
 					config: settings.config,
 					index: index.toString()
 				});
+				// Full button logs must preserve the slot selected by this tap.
+				const button = buttons_getById(id);
+				if (button) button.settings.index = index;
 
 				// UPDATE title
 				if (count>1){
