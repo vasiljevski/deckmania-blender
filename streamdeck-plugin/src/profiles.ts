@@ -26,7 +26,7 @@ import * as path from "path";
 import * as fs from "fs/promises";
 import { bridge_emitter, logButtons_start } from "./shared";
 
-const base_profile_name:string = "DeckMania Blender"
+const mobileProfileName = "DeckMania Blender Mobile";
 const devices = new Map<string, { id: string; name: string; type: number }>();
 type InstalledProfile = {
     folder: string;
@@ -77,8 +77,9 @@ function get_model_codes_for_type(type: number): string[] {
 /**
  * Finds the most appropriate DeckMania profile for a connected Stream Deck device.
  */
-async function applyProfile(page: number | undefined, refresh: boolean): Promise<void> {
+async function applyProfile(page: number | undefined, refresh: boolean, reconnects?: Set<string>): Promise<void> {
     try {
+        const targets = Array.from(devices.values()).filter(device => !reconnects || reconnects.has(device.id));
         const installedProfiles = await loadProfiles(refresh);
         
         if (devices.size === 0 || installedProfiles.length === 0) {
@@ -88,9 +89,10 @@ async function applyProfile(page: number | undefined, refresh: boolean): Promise
             return;
         }
 
-        for (const device of devices.values()) {
+        for (const device of targets) {
             // Focus may have changed during discovery or the previous device's switch.
-            if (pendingProfile && pendingProfile.page === undefined) return;
+            if (pendingProfile && (reconnects || pendingProfile.page === undefined)) return;
+            if (devices.get(device.id) !== device) continue;
             const deviceId = device.id;
             const deviceType = device?.type;
             const deviceName = device?.name || "Unknown Device";
@@ -103,10 +105,18 @@ async function applyProfile(page: number | undefined, refresh: boolean): Promise
             }
 
             // Filter DeckMania profiles whose model contains one of the codes
-            const profilesForDevice = installedProfiles.filter(p =>
+            let profilesForDevice = installedProfiles.filter(p =>
                 p.installedBy === "com.deckmania.blender" &&
                 modelCodes.some(code => p.model.includes(code))
             );
+
+            // The Mini starter profile also reports VSD2/WiFi. Prefer the
+            // Mobile preset, keeping custom profiles as a fallback.
+            if (deviceType === 3) {
+                const mobile = profilesForDevice.filter(p => p.preconfigured === mobileProfileName);
+                profilesForDevice = mobile.length ? mobile :
+                    profilesForDevice.filter(p => p.preconfigured !== "DeckMania Blender Mini");
+            }
 
             if (!profilesForDevice.length) {
                 streamDeck.logger.warn(`⚠️ No DeckMania profiles found for ${deviceName} (type ${deviceType})`);
@@ -219,8 +229,14 @@ export function update_devices(id: string, isConnected: boolean, name: string, t
     if (isConnected) {
         devices.set(id, { id, name, type });
         profiles = undefined;
+        // A pending global request already covers every connected device.
+        if (currentPage !== undefined && !pendingProfile) {
+            reconnecting.add(id);
+            switching ??= drainProfileQueue();
+        }
     } else {
         devices.delete(id);
+        reconnecting.delete(id);
     }
 }
 
@@ -228,8 +244,13 @@ export function update_devices(id: string, isConnected: boolean, name: string, t
 // an empty queue so focus loss can replace a pending page, including page zero.
 let pendingProfile: { page?: number; refresh: boolean } | undefined;
 let switching: Promise<void> | undefined;
+let currentPage: number | undefined;
+let reconnecting = new Set<string>();
 
 export function update_profile(page?: number, refresh = false): Promise<void> {
+    // Remember Blender's original page before applying per-device fallbacks.
+    currentPage = page;
+    reconnecting.clear();
     pendingProfile = { page, refresh };
     switching ??= drainProfileQueue();
     return switching;
@@ -237,10 +258,16 @@ export function update_profile(page?: number, refresh = false): Promise<void> {
 
 async function drainProfileQueue(): Promise<void> {
     try {
-        while (pendingProfile) {
-            const { page, refresh } = pendingProfile;
-            pendingProfile = undefined;
-            await applyProfile(page, refresh);
+        while (pendingProfile || reconnecting.size) {
+            if (pendingProfile) {
+                const { page, refresh } = pendingProfile;
+                pendingProfile = undefined;
+                await applyProfile(page, refresh);
+            } else {
+                const targets = reconnecting;
+                reconnecting = new Set();
+                await applyProfile(currentPage, true, targets);
+            }
         }
     } finally {
         switching = undefined;

@@ -193,6 +193,43 @@ test("reconnecting the same device ID picks up profiles installed while disconne
     assert.deepEqual(calls(switches), [["deck", "mini", 0], ["deck", "expanded", 3]]);
 });
 
+test("Mobile restores the page missed offline without switching other decks again", async t => {
+    const { switches, connect, disconnect, manifests, receive } = withDeck(t);
+    manifests.set("phone", profile("DeckMania Blender Mobile", 5, "VSD2/WiFi"));
+    manifests.set("mini-copy", profile("DeckMania Blender Mini", 8, "VSD2/WiFi"));
+    connect("phone", 3);
+    receive("openPage", { page: 1 });
+    await settle();
+    disconnect("phone");
+    receive("openPage", { page: 3 });
+    await settle();
+    connect("phone", 3);
+    await settle();
+    assert.deepEqual(calls(switches), [
+        ["deck", "mini", 1], ["phone", "DeckMania Blender Mobile", 1],
+        ["deck", "mini", 0], ["phone", "DeckMania Blender Mobile", 3]
+    ]);
+});
+
+test("Mobile skips the Mini preset and restores page zero on a custom profile until focus loss", async t => {
+    const { switches, connect, disconnect, manifests, receive } = setup(t);
+    manifests.set("mini", profile("DeckMania Blender Mini", 8, "VSD2/WiFi"));
+    connect("phone", 3);
+    receive("openPage", { page: 0 });
+    await settle();
+    assert.deepEqual(calls(switches), []);
+    disconnect("phone");
+    manifests.set("custom", profile("custom", 4, "VSD2/WiFi"));
+    connect("phone", 3);
+    await settle();
+    receive("isBlenderActive", { state: false });
+    await settle();
+    disconnect("phone");
+    connect("phone", 3);
+    await settle();
+    assert.deepEqual(calls(switches), [["phone", "custom", 0], ["phone"]]);
+});
+
 test("losing focus cancels a queued page before the busy switch finishes", async t => {
     const { switches, receive } = withDeck(t);
     const busy = Promise.withResolvers();
