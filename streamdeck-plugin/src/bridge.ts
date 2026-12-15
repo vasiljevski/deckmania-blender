@@ -18,7 +18,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { streamDeck } from "@elgato/streamdeck";
+import streamDeck from "@elgato/streamdeck";
 import type { JsonObject } from "@elgato/utils";
 import WebSocket, { WebSocketServer } from "ws";
 import { readFileSync } from 'fs';

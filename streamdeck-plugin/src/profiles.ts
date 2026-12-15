@@ -45,7 +45,30 @@ type InstalledProfile = {
 };
 
 const devices = new Map<string, ConnectedDevice>();
-let profiles: InstalledProfile[] = [];
+let profiles: InstalledProfile[] | undefined;
+let scanning: Promise<InstalledProfile[]> | undefined;
+
+function loadProfiles(refresh = false): Promise<InstalledProfile[]> {
+    if (scanning) return scanning;
+    if (!refresh && profiles) return Promise.resolve(profiles);
+
+    const scan: Promise<InstalledProfile[]> = get_installed_profiles()
+        .then(result => {
+            // A device change invalidates both the cache and any outstanding scan.
+            if (scanning !== scan) return [];
+            profiles = result.length ? result : undefined;
+            return result;
+        })
+        .catch(err => {
+            streamDeck.logger.error("Unable to read profiles", err);
+            return scanning === scan ? profiles ?? [] : [];
+        })
+        .finally(() => {
+            if (scanning === scan) scanning = undefined;
+        });
+    scanning = scan;
+    return scan;
+}
 
 function get_model_codes_for_type(type: number): string[] {
     switch (type) {
@@ -65,46 +88,56 @@ function normalizeId(value?: string): string {
     return (value ?? "").trim().toLowerCase();
 }
 
-/**
- * Finds the last matching DeckMania profile for a specific device.
- */
-function findLastProfileForDevice(
-    deckmaniaProfiles: InstalledProfile[],
+function findProfileForDevice(
+    candidates: InstalledProfile[],
     deviceId: string,
     deviceType: number
 ): InstalledProfile | undefined {
-    const normDeviceId = normalizeId(deviceId);
+    const id = normalizeId(deviceId);
+    const models = get_model_codes_for_type(deviceType);
+    let best: InstalledProfile | undefined;
+    let bestRank = 0;
+    for (const profile of candidates) {
+        const uuid = normalizeId(profile.deviceUuid);
+        let rank: number;
+        if (uuid && uuid === id) rank = 3;
+        else if (uuid && id && (id.includes(uuid) || uuid.includes(id))) rank = 2;
+        else if (models.some(code => profile.model.includes(code))) rank = 1;
+        else continue;
 
-    const byDeviceUuid = deckmaniaProfiles.filter(p => {
-        const normProfileUuid = normalizeId(p.deviceUuid);
-        return normProfileUuid.length > 0 && (
-            normProfileUuid === normDeviceId ||
-            normDeviceId.includes(normProfileUuid) ||
-            normProfileUuid.includes(normDeviceId)
-        );
-    });
-    if (byDeviceUuid.length > 0) {
-        return byDeviceUuid[byDeviceUuid.length - 1];
+        if (!best || rank > bestRank || (rank === bestRank && profile.numPages > best.numPages)) {
+            best = profile;
+            bestRank = rank;
+        }
     }
-
-    const modelCodes = get_model_codes_for_type(deviceType);
-    if (modelCodes.length === 0) {
-        return undefined;
-    }
-
-    const byModel = deckmaniaProfiles.filter(p =>
-        modelCodes.some(code => p.model.includes(code))
-    );
-    if (byModel.length > 0) {
-        return byModel[byModel.length - 1];
-    }
-
-    return undefined;
+    return best;
 }
 
-export async function update_profile(page?: number, _refresh = false): Promise<void> {
+// An empty queue and a request to restore automatic switching are distinct.
+let pendingProfile: { page?: number; refresh: boolean } | undefined;
+let switching: Promise<void> | undefined;
+
+export function update_profile(page?: number, refresh = false): Promise<void> {
+    pendingProfile = { page, refresh };
+    switching ??= drainProfileQueue();
+    return switching;
+}
+
+async function drainProfileQueue(): Promise<void> {
     try {
-        const installedProfiles = await get_installed_profiles();
+        while (pendingProfile) {
+            const { page, refresh } = pendingProfile;
+            pendingProfile = undefined;
+            await applyProfile(page, refresh);
+        }
+    } finally {
+        switching = undefined;
+    }
+}
+
+async function applyProfile(page: number | undefined, refresh: boolean): Promise<void> {
+    try {
+        const installedProfiles = await loadProfiles(refresh);
 
         if (devices.size === 0 || installedProfiles.length === 0) {
             streamDeck.logger.info("No devices or profiles yet, skipping profile switch");
@@ -118,13 +151,14 @@ export async function update_profile(page?: number, _refresh = false): Promise<v
         );
 
         for (const device of devices.values()) {
+            if (pendingProfile && pendingProfile.page === undefined) return;
             const deviceId = device.id;
             const deviceType = device.type;
             const deviceName = device.name || "Unknown Device";
             streamDeck.logger.info(`Update profile for ${deviceName} (id: ${deviceId}, type: ${deviceType})`);
 
-            const lastProfile = findLastProfileForDevice(deckmaniaProfiles, deviceId, deviceType);
-            if (!lastProfile) {
+            const profile = findProfileForDevice(deckmaniaProfiles, deviceId, deviceType);
+            if (!profile) {
                 streamDeck.logger.warn(`⚠️ No DeckMania profile found for ${deviceName}, moving to next device`);
                 continue;
             }
@@ -139,21 +173,17 @@ export async function update_profile(page?: number, _refresh = false): Promise<v
                 continue;
             }
 
-            if (page < 0 || page >= lastProfile.numPages) {
-                streamDeck.logger.warn(
-                    `⚠️ Page ${page} does not exist in '${lastProfile.name}' (${lastProfile.numPages} pages) on ${deviceName}, moving to next device`
-                );
-                continue;
-            }
+            if (profile.numPages === 0) continue;
+            const targetPage = page < 0 || page >= profile.numPages ? 0 : page;
 
             try {
-                const targetProfileName = lastProfile.preconfigured || PRECONFIGURED_NAME;
-                await streamDeck.profiles.switchToProfile(deviceId, targetProfileName, page);
+                const targetProfileName = profile.preconfigured || PRECONFIGURED_NAME;
+                await streamDeck.profiles.switchToProfile(deviceId, targetProfileName, targetPage);
                 streamDeck.logger.info(
-                    `✅ Switched '${lastProfile.name}' (${lastProfile.model}, ${lastProfile.numPages} pages, preconfigured: '${targetProfileName}') on ${deviceName} to page ${page}`
+                    `✅ Switched '${profile.name}' (${profile.model}, ${profile.numPages} pages, preconfigured: '${targetProfileName}') on ${deviceName} to page ${targetPage}`
                 );
             } catch (err) {
-                streamDeck.logger.error(`❌ Failed to switch profile '${lastProfile.name}' for ${deviceName}:`, err);
+                streamDeck.logger.error(`❌ Failed to switch profile '${profile.name}' for ${deviceName}:`, err);
             }
         }
     } catch (err) {
@@ -197,65 +227,55 @@ async function get_installed_profiles(): Promise<InstalledProfile[]> {
     }
 
     if (!baseDir) {
-        streamDeck.logger.warn("Profiles folder not found in:", candidateDirs.join(", "));
-        return [];
+        throw new Error("Profiles folder not found in " + candidateDirs.join(", "));
     }
 
     const foundProfiles: InstalledProfile[] = [];
+    const folders = await fs.readdir(baseDir, { withFileTypes: true });
 
-    try {
-        const folders = await fs.readdir(baseDir, { withFileTypes: true });
+    for (const dir of folders) {
+        if (!dir.isDirectory()) continue;
 
-        for (const dir of folders) {
-            if (!dir.isDirectory()) continue;
+        const manifestPath = path.join(baseDir, dir.name, "manifest.json");
 
-            const manifestPath = path.join(baseDir, dir.name, "manifest.json");
+        try {
+            const manifestData = await fs.readFile(manifestPath, "utf8");
+            const data = JSON.parse(manifestData);
 
-            try {
-                const manifestData = await fs.readFile(manifestPath, "utf8");
-                const data = JSON.parse(manifestData);
+            const deviceUuid =
+                typeof data.Device?.UUID === "string" && data.Device.UUID.trim().length > 0
+                    ? data.Device.UUID
+                    : undefined;
+            const model = typeof data.Device?.Model === "string" ? data.Device.Model : "Unknown";
+            const installedBy = data.InstalledByPluginUUID || "Unknown";
+            const name = data.Name || "Unnamed";
+            const preconfigured =
+                typeof data.PreconfiguredName === "string" && data.PreconfiguredName.trim().length > 0
+                    ? data.PreconfiguredName
+                    : undefined;
 
-                const deviceUuid =
-                    typeof data.Device?.UUID === "string" && data.Device.UUID.trim().length > 0
-                        ? data.Device.UUID
-                        : undefined;
-                const model = data.Device?.Model || "Unknown";
-                const installedBy = data.InstalledByPluginUUID || "Unknown";
-                const name = data.Name || "Unnamed";
-                const preconfigured =
-                    typeof data.PreconfiguredName === "string" && data.PreconfiguredName.trim().length > 0
-                        ? data.PreconfiguredName
-                        : undefined;
+            const numPages = Array.isArray(data.Pages?.Pages)
+                ? data.Pages.Pages.length
+                : 0;
 
-                const numPages = Array.isArray(data.Pages?.Pages)
-                    ? data.Pages.Pages.length
-                    : 0;
-
-                foundProfiles.push({
-                    folder: dir.name,
-                    deviceUuid,
-                    model,
-                    installedBy,
-                    name,
-                    preconfigured,
-                    numPages,
-                });
-            } catch {
-                // skip invalid manifests
-            }
+            foundProfiles.push({
+                folder: dir.name,
+                deviceUuid,
+                model,
+                installedBy,
+                name,
+                preconfigured,
+                numPages,
+            });
+        } catch {
+            // A missing or malformed manifest should not hide other profiles.
         }
-    } catch (err) {
-        streamDeck.logger.error("Error reading profiles:", err);
     }
-
-    profiles = foundProfiles;
-    streamDeck.logger.info("### Installed profiles:", JSON.stringify(profiles, null, 2));
-    return profiles;
+    return foundProfiles;
 }
 
 export async function update_profiles_list() {
-    profiles = await get_installed_profiles();
-    streamDeck.logger.info("Profiles updated");
+    await loadProfiles(true);
 }
 
 export function update_devices(
@@ -265,6 +285,8 @@ export function update_devices(
     sizeOrType: any,
     maybeType?: any
 ) {
+    profiles = undefined;
+    scanning = undefined;
     if (!isConnected) {
         devices.delete(id);
         return;
@@ -286,33 +308,8 @@ export function update_devices(
     streamDeck.logger.info("Device EVENT:", JSON.stringify(device, null, 2));
 }
 
-// Safe bridge emitter profile update
-let updateProfileQueue: number | null = null;
-let isUpdatingProfile = false;
-
-async function safeUpdateProfile(page?: number, refresh = false) {
-    if (isUpdatingProfile) {
-        updateProfileQueue = page ?? null;
-        return;
-    }
-
-    isUpdatingProfile = true;
-    try {
-        await update_profile(page, refresh);
-    } catch (err) {
-        streamDeck.logger.error("safeUpdateProfile failed:", err);
-    } finally {
-        isUpdatingProfile = false;
-        if (updateProfileQueue !== null) {
-            const queuedPage = updateProfileQueue;
-            updateProfileQueue = null;
-            safeUpdateProfile(queuedPage);
-        }
-    }
-}
-
 bridge_emitter.on("update_profile", (page: number | undefined = undefined, refresh = false) => {
     streamDeck.logger.info(`\n****** Bridge > Update profile:`, page);
-    safeUpdateProfile(page, refresh);
+    void update_profile(page, refresh);
     logButtons_start();
 });
