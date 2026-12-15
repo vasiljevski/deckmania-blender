@@ -19,7 +19,6 @@
  */
 
 import streamDeck, {
-	LogLevel,
 	ApplicationDidLaunchEvent,
 	ApplicationDidTerminateEvent
 } from "@elgato/streamdeck";
@@ -34,19 +33,10 @@ import { bridge_emitter, button_show } from "./shared";
 import { isBlenderActive_set } from "./bridge";
 import { update_devices, update_profiles_list, update_profile } from "./profiles";
 
-const levelMap: Record<string, LogLevel> = {
-	error: LogLevel.WARN,
-	warn: LogLevel.WARN,
-	info: LogLevel.INFO,
-	debug: LogLevel.DEBUG,
-	trace: LogLevel.TRACE,
-};
+const levels = ["error", "warn", "info", "debug", "trace"] as const;
 
 const configuredLevel = process.env.DECKMANIA_LOG_LEVEL?.trim().toLowerCase();
-const logLevel: LogLevel =
-	configuredLevel && Object.prototype.hasOwnProperty.call(levelMap, configuredLevel)
-		? levelMap[configuredLevel]
-		: LogLevel.WARN; // Use DEBUG when debugging, or WARN for production
+const logLevel = levels.find(level => level === configuredLevel) ?? "warn";
 
 streamDeck.logger.setLevel(logLevel);
 

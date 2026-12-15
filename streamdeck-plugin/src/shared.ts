@@ -19,7 +19,8 @@
  */
 
 import type { BridgeEvents, Feedback } from "./protocol";
-import streamDeck, { type Coordinates, type KeyAction, type DialAction, type JsonObject } from "@elgato/streamdeck";
+import type { JsonObject } from "@elgato/utils";
+import { streamDeck,  type Coordinates, type KeyAction, type DialAction } from "@elgato/streamdeck";
 import { EventEmitter } from 'events';
 
 type Button = {
