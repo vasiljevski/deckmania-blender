@@ -18,7 +18,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import type { JsonObject } from "@elgato/streamdeck";
+import type { JsonObject } from "@elgato/utils";
 
 export type Feedback<T> = { id: string; value: T };
 export type ActionUpdate =
@@ -30,7 +30,7 @@ export type ActionUpdate =
 export type BridgeEvents = {
     update_actions: [update: ActionUpdate];
     isBlenderActive: [state: boolean];
-    update_profile: [page: number];
+    update_profile: [page?: number, refresh?: boolean];
     send_to_blender: [
         event: "script" | "tool" | "dial" | "switch" | "dialog" | "pie" | "log_buttons",
         data: JsonObject,

@@ -60,6 +60,7 @@ export async function update_tool(update_data: string[]): Promise<void> {
 export class Tool extends SingletonAction<ToolSettings> {
 
 	private async registerButton(ev: WillAppearEvent<ToolSettings> | DidReceiveSettingsEvent<ToolSettings>): Promise<void> {
+		if (!ev.action.isKey()) return;
 		const deviceId:string = ev.action.device.id;
 		const id:string = ev.action.id;
 		const coords = ev.action.coordinates;

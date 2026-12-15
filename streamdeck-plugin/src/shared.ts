@@ -19,7 +19,8 @@
  */
 
 import type { BridgeEvents, Feedback } from "./protocol";
-import streamDeck, { type Coordinates, type JsonObject, type KeyAction, type DialAction } from "@elgato/streamdeck";
+import type { JsonObject } from "@elgato/utils";
+import streamDeck, { type Coordinates, type KeyAction, type DialAction } from "@elgato/streamdeck";
 import { EventEmitter } from 'events';
 
 type Button = {
@@ -97,7 +98,7 @@ export function buttons_get(){
 	return buttons;
 }
 
-export async function button_show(update_data: Feedback<"ok" | "alert">, action: DialAction | KeyAction): Promise<void>{
+export async function button_show(update_data: Feedback<"ok" | "alert">, action: DialAction<JsonObject> | KeyAction<JsonObject>): Promise<void>{
 	/*
 	Handling button feedback, mostly to display an alert for an error.
     */

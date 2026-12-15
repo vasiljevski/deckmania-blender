@@ -99,10 +99,67 @@ test("skip malformed and unrelated manifests and prefer the longest matching pro
     assert.deepEqual(calls(switches), [["deck", "long", 6]]);
 });
 
+test("a missing manifest does not hide other profiles", async t => {
+    const { readManifest, profiles, switches, manifests } = withDeck(t);
+    readManifest.mock.mockImplementationOnce(async () => { throw new Error("ENOENT"); });
+    manifests.set("other", profile("other"));
+    await profiles.update_profile(1);
+    assert.deepEqual(calls(switches), [["deck", "other", 1]]);
+});
+
 test("macOS discovery uses the Stream Deck application support directory", async t => {
     const { scan, switches, profiles } = withDeck(t, { platform: "darwin" });
     await profiles.update_profile(1);
+    assert.match(calls(scan)[0][0].replaceAll("\\", "/"), /Library\/Application Support\/com\.elgato\.StreamDeck\/ProfilesV3$/);
+    assert.deepEqual(calls(switches), [["deck", "mini", 1]]);
+});
+
+test("macOS falls back to ProfilesV2 when ProfilesV3 is missing", async t => {
+    const { access, scan, profiles, switches } = withDeck(t, { platform: "darwin" });
+    access.mock.mockImplementationOnce(async () => { throw new Error("ENOENT"); });
+    await profiles.update_profile(1);
     assert.match(calls(scan)[0][0].replaceAll("\\", "/"), /Library\/Application Support\/com\.elgato\.StreamDeck\/ProfilesV2$/);
+    assert.deepEqual(calls(switches), [["deck", "mini", 1]]);
+});
+
+test("missing V3 and V2 directories are retried on the next request", async t => {
+    const { access, scan, profiles, switches } = withDeck(t);
+    access.mock.mockImplementation(async () => { throw new Error("ENOENT"); });
+    await profiles.update_profile(1);
+    assert.equal(access.mock.callCount(), 2);
+    assert.equal(scan.mock.callCount(), 0);
+    access.mock.restore();
+    await profiles.update_profile(1);
+    assert.deepEqual(calls(switches), [["deck", "mini", 1]]);
+});
+
+test("exact UUID outranks partial UUID, which outranks a longer model match", async t => {
+    const { manifests, profiles, switches } = withDeck(t);
+    for (const [name, uuid, pages] of [["partial", "device-deck", 4], ["exact", " DECK ", 2]]) {
+        const data = JSON.parse(profile(name, pages));
+        data.Device.UUID = uuid;
+        manifests.set(name, JSON.stringify(data));
+    }
+    manifests.set("long", profile("long", 8));
+    await profiles.update_profile(1);
+    manifests.delete("exact");
+    await profiles.update_profile(1, true);
+    assert.deepEqual(calls(switches), [["deck", "exact", 1], ["deck", "partial", 1]]);
+});
+
+test("a scan started before reconnect cannot replace the new profile cache", async t => {
+    const { profiles, scan, disconnect, connect, switches } = withDeck(t);
+    const old = Promise.withResolvers();
+    scan.mock.mockImplementationOnce(() => old.promise);
+    const first = profiles.update_profiles_list();
+    await settle();
+    disconnect("deck");
+    connect("deck", 1);
+    await profiles.update_profiles_list();
+    old.resolve([]);
+    await first;
+    await profiles.update_profile(1);
+    assert.equal(scan.mock.callCount(), 2);
     assert.deepEqual(calls(switches), [["deck", "mini", 1]]);
 });
 

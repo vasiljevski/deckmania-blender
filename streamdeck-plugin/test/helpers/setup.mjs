@@ -58,6 +58,8 @@ export function setup(t, { active = true, platform = "win32" } = {}) {
     const { sdk, ...deck } = mockStreamDeck(t);
     const { ws, addClient } = mockWebSocket();
     const manifests = new Map();
+    const access = t.mock.fn(async () => {});
+    const readManifest = t.mock.fn(async file => manifests.get(basename(dirname(file))));
     const scan = t.mock.fn(async () => Array.from(manifests.keys(), name => ({
         name, isDirectory: () => true
     })));
@@ -67,8 +69,9 @@ export function setup(t, { active = true, platform = "win32" } = {}) {
         os: { platform: () => platform, homedir: () => "/test" },
         fs: { readFileSync: () => "8080" },
         "fs/promises": {
+            access,
             readdir: scan,
-            readFile: async file => manifests.get(basename(dirname(file)))
+            readFile: readManifest
         }
     });
     const socket = addClient();
@@ -76,5 +79,5 @@ export function setup(t, { active = true, platform = "win32" } = {}) {
         socket.receive("getButtonsLog", {});
         socket.messages.length = 0;
     }
-    return { ...deck, addClient, ...socket, manifests, scan, profiles };
+    return { ...deck, addClient, ...socket, manifests, access, readManifest, scan, profiles };
 }

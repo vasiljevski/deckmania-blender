@@ -18,30 +18,27 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import streamDeck, { 
-	LogLevel,
-	ApplicationDidLaunchEvent, 
+import streamDeck, {
+	ApplicationDidLaunchEvent,
 	ApplicationDidTerminateEvent
 } from "@elgato/streamdeck";
-
 import { Script } from "./actions/script";
 import { Tool, update_tool } from "./actions/tool";
 import { Dial, update_dial } from "./actions/dial";
 import { Switch, update_switch } from "./actions/switch";
 import { Dialog, update_dialog } from "./actions/dialog";
 import { Pie, update_pie } from "./actions/pie";
-
 import type { ActionUpdate } from "./protocol";
 import { bridge_emitter, button_show } from "./shared";
-
 import { isBlenderActive_set } from "./bridge";
-
 import { update_devices, update_profiles_list, update_profile } from "./profiles";
 
-const levels = { ERROR: LogLevel.ERROR, WARN: LogLevel.WARN, INFO: LogLevel.INFO,
-    DEBUG: LogLevel.DEBUG, TRACE: LogLevel.TRACE };
-const configuredLevel = process.env.DECKMANIA_LOG_LEVEL?.trim().toUpperCase();
-streamDeck.logger.setLevel(Object.entries(levels).find(([name]) => name === configuredLevel)?.[1] ?? LogLevel.WARN);
+const levels = ["error", "warn", "info", "debug", "trace"] as const;
+
+const configuredLevel = process.env.DECKMANIA_LOG_LEVEL?.trim().toLowerCase();
+const logLevel = levels.find(level => level === configuredLevel) ?? "warn";
+
+streamDeck.logger.setLevel(logLevel);
 
 // Registracija akcija
 streamDeck.actions.registerAction(new Script());
@@ -71,7 +68,7 @@ async function updateAction(update: ActionUpdate): Promise<void> {
             if (action.isKey()) await update_pie(update.data, action);
             break;
         case "button_show":
-            await button_show(update.data, action);
+            if (action.isKey() || action.isDial()) await button_show(update.data, action);
             break;
     }
 }
