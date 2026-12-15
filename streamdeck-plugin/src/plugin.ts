@@ -18,28 +18,37 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import streamDeck, { 
-	ApplicationDidLaunchEvent, 
+import streamDeck, {
+	LogLevel,
+	ApplicationDidLaunchEvent,
 	ApplicationDidTerminateEvent
 } from "@elgato/streamdeck";
-
 import { Script } from "./actions/script";
 import { Tool, update_tool } from "./actions/tool";
 import { Dial, update_dial } from "./actions/dial";
 import { Switch, update_switch } from "./actions/switch";
 import { Dialog, update_dialog } from "./actions/dialog";
 import { Pie, update_pie } from "./actions/pie";
-
 import type { ActionUpdate } from "./protocol";
 import { bridge_emitter, button_show } from "./shared";
-
 import { isBlenderActive_set } from "./bridge";
-
 import { update_devices, update_profiles_list, update_profile } from "./profiles";
 
-const levels = ["error", "warn", "info", "debug", "trace"] as const;
+const levelMap: Record<string, LogLevel> = {
+	error: LogLevel.WARN,
+	warn: LogLevel.WARN,
+	info: LogLevel.INFO,
+	debug: LogLevel.DEBUG,
+	trace: LogLevel.TRACE,
+};
+
 const configuredLevel = process.env.DECKMANIA_LOG_LEVEL?.trim().toLowerCase();
-streamDeck.logger.setLevel(levels.find(level => level === configuredLevel) ?? "warn");
+const logLevel: LogLevel =
+	configuredLevel && Object.prototype.hasOwnProperty.call(levelMap, configuredLevel)
+		? levelMap[configuredLevel]
+		: LogLevel.WARN; // Use DEBUG when debugging, or WARN for production
+
+streamDeck.logger.setLevel(logLevel);
 
 // Registracija akcija
 streamDeck.actions.registerAction(new Script());

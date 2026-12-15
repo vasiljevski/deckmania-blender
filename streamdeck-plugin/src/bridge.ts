@@ -18,13 +18,10 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import streamDeck from "@elgato/streamdeck";
-import type { JsonObject } from "@elgato/utils";
+import streamDeck, { type JsonObject } from "@elgato/streamdeck";
 import WebSocket, { WebSocketServer } from "ws";
 import { readFileSync } from 'fs';
-
 import { bridge_emitter, logButtons_send } from './shared';
-
 import { isActionUpdate, isRecord } from "./protocol";
 
 let _port:number = 8080
