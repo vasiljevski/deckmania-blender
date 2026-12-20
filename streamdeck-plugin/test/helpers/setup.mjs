@@ -56,7 +56,7 @@ export const settle = () => new Promise(resolve => setImmediate(resolve));
 export function setup(t, { active = true, platform = "win32" } = {}) {
     t.mock.timers.enable({ apis: ["setTimeout"] });
     const { sdk, ...deck } = mockStreamDeck(t);
-    const { ws, addClient } = mockWebSocket();
+    const { ws, addClient, server } = mockWebSocket();
     const manifests = new Map();
     const scan = t.mock.fn(async () => Array.from(manifests.keys(), name => ({
         name, isDirectory: () => true
@@ -76,5 +76,5 @@ export function setup(t, { active = true, platform = "win32" } = {}) {
         socket.receive("getButtonsLog", {});
         socket.messages.length = 0;
     }
-    return { ...deck, addClient, ...socket, manifests, scan, profiles };
+    return { ...deck, addClient, ...socket, manifests, scan, profiles, server };
 }

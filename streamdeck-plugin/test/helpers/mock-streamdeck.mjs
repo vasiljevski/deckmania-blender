@@ -28,6 +28,7 @@ export function mockStreamDeck(t) {
     };
     const exports = {
         default: sdk, SingletonAction: class {},
+        LogLevel: { WARN: "warn", INFO: "info", DEBUG: "debug", TRACE: "trace" },
         action: ({ UUID }) => target => { target.uuid = UUID; },
         Target: { HardwareAndSoftware: 0 }
     };

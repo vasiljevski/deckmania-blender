@@ -18,7 +18,7 @@
 bl_info = {
     "name": "DeckMania for Blender",
     "author": "Kekeljevic Igor, Vasiljevski Nikola",
-    "version": (2, 0, 1, 0),
+    "version": (2, 0, 3, 0),
     "blender": (4, 3, 0),
     "location": "Edit > Preferences > Add-ons > DeckMania for Blender",
     "warning": "",

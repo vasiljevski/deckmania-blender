@@ -101,8 +101,16 @@ test("skip malformed and unrelated manifests and prefer the longest matching pro
 
 test("macOS discovery uses the Stream Deck application support directory", async t => {
     const { scan, switches, profiles } = withDeck(t, { platform: "darwin" });
+    scan.mock.mockImplementationOnce(async directory => {
+        if (directory.endsWith("ProfilesV3")) {
+            throw Object.assign(new Error("not found"), { code: "ENOENT" });
+        }
+        return [{ name: "mini", isDirectory: () => true }];
+    });
     await profiles.update_profile(1);
-    assert.match(calls(scan)[0][0].replaceAll("\\", "/"), /Library\/Application Support\/com\.elgato\.StreamDeck\/ProfilesV2$/);
+    const scannedDirs = calls(scan).map(([directory]) => directory.replaceAll("\\", "/"));
+    assert.match(scannedDirs[0], /Library\/Application Support\/com\.elgato\.StreamDeck\/ProfilesV3$/);
+    assert.match(scannedDirs[1], /Library\/Application Support\/com\.elgato\.StreamDeck\/ProfilesV2$/);
     assert.deepEqual(calls(switches), [["deck", "mini", 1]]);
 });
 

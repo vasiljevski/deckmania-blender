@@ -5,9 +5,15 @@ import assert from "node:assert/strict";
 export function mockWebSocket() {
     const server = new EventEmitter();
     server.clients = new Set();
+    server.options = undefined;
     const ws = {
         default: { OPEN: 1 },
-        WebSocketServer: class { constructor() { return server; } }
+        WebSocketServer: class {
+            constructor(options) {
+                server.options = options;
+                return server;
+            }
+        }
     };
 
     function addClient(readyState = 1) {
@@ -30,5 +36,5 @@ export function mockWebSocket() {
         };
     }
 
-    return { ws, addClient };
+    return { ws, addClient, server };
 }

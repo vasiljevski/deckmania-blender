@@ -122,8 +122,7 @@ def clear_page_vars():
 
 def view_streamdeck_receive(payload: dict):
     """
-    Handle incoming messages from the Stream Deck WebSocket thread.
-    Runs on a background thread; never call bpy APIs directly here.
+    Handle queued Stream Deck messages on Blender's main thread.
     """
     btn_id = payload.get("id")
     event = payload.get("event")
@@ -313,6 +312,8 @@ def _handle_page_ready_task(task_active: dict) -> dict:
 
 def exec_interval():
     """Main-thread timer marshaling WebSocket events, state checks, and phase progression."""
+    view_streamdeck.process_incoming_messages()
+
     if not instant_queue.empty():
         logger.info("DM > CTRL > INTERVAL > Instant interval override.")
         return state.interval
@@ -487,7 +488,7 @@ def register():
     register_action_pie()
 
     if focus_monitor is None:
-        focus_monitor = WindowFocusMonitor(interval=0.5)
+        focus_monitor = WindowFocusMonitor()
         focus_monitor.start()
 
     bpy.app.timers.register(exec_instant_interval, first_interval=state.instant_interval)

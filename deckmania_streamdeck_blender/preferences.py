@@ -20,7 +20,10 @@ import json
 import logging
 import os
 import pathlib
+import platform
+import subprocess
 import sys
+from datetime import datetime
 import bpy
 from bpy.types import AddonPreferences, Operator, PropertyGroup, UIList
 
@@ -30,6 +33,7 @@ elif sys.platform == "darwin":
     import plistlib
 
 from . import pyperclip
+from .logging_setup import LOG_PATH
 
 logger = logging.getLogger("DeckMania")
 
@@ -91,7 +95,11 @@ analytics_cache = {
     "is_sd_valid": False,
     "sd_version": None,
     "is_plugin_installed": False,
+    "plugin_version": None,
     "is_profile_installed": False,
+    "connection_status": "not_checked",
+    "connection_latency_ms": None,
+    "plugin_port": None,
 }
 
 
@@ -126,6 +134,26 @@ def check_deckmania_plugin_installed() -> bool:
         return False
 
 
+def get_deckmania_plugin_version():
+    """Return the installed DeckMania Stream Deck plugin version, if available."""
+    try:
+        sd_path = get_stream_deck_appdata_path()
+        if not sd_path:
+            return None
+
+        manifest_path = sd_path / "Plugins" / "com.deckmania.blender.sdPlugin" / "manifest.json"
+        if not manifest_path.is_file():
+            return None
+
+        with open(manifest_path, "r", encoding="utf-8") as file:
+            manifest = json.load(file)
+        version = manifest.get("Version")
+        return version.strip() if isinstance(version, str) and version.strip() else None
+    except Exception as e:
+        logger.error("DM > CONFIG > Error retrieving DeckMania plugin version: %s", e)
+        return None
+
+
 def check_deckmania_profiles_installed() -> bool:
     """Check whether at least one DeckMania profile exists in Stream Deck Profiles directories."""
     try:
@@ -158,36 +186,190 @@ def get_stream_deck_version():
     """Retrieve the installed Elgato Stream Deck version tuple (major, minor, patch) or None."""
     try:
         if sys.platform == "win32":
+            version_strings = []
+            executable_paths = []
             try:
                 reg_path = r"Software\Elgato Systems\StreamDeck"
                 with winreg.OpenKey(winreg.HKEY_CURRENT_USER, reg_path) as key:
                     version_str, _ = winreg.QueryValueEx(key, "Version")
                     if version_str:
-                        parts = [int(p) for p in version_str.split(".")[:3] if p.isdigit()]
-                        if parts:
-                            return tuple(parts)
+                        version_strings.append(version_str)
+                    try:
+                        install_location, _ = winreg.QueryValueEx(key, "InstallLocation")
+                        if install_location:
+                            executable_paths.append(
+                                pathlib.Path(install_location) / "StreamDeck.exe"
+                            )
+                    except OSError:
+                        pass
             except Exception:
                 pass
 
-            sd_path = get_stream_deck_appdata_path()
-            if sd_path and sd_path.exists():
-                return (6, 5, 0)
+            uninstall_paths = (
+                r"Software\Microsoft\Windows\CurrentVersion\Uninstall",
+                r"Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall",
+            )
+            for root in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
+                for uninstall_path in uninstall_paths:
+                    try:
+                        with winreg.OpenKey(root, uninstall_path) as uninstall_key:
+                            index = 0
+                            while True:
+                                try:
+                                    subkey_name = winreg.EnumKey(uninstall_key, index)
+                                except OSError:
+                                    break
+                                index += 1
+                                try:
+                                    with winreg.OpenKey(uninstall_key, subkey_name) as app_key:
+                                        display_name, _ = winreg.QueryValueEx(app_key, "DisplayName")
+                                        if "elgato stream deck" not in display_name.lower():
+                                            continue
+                                        try:
+                                            display_version, _ = winreg.QueryValueEx(
+                                                app_key, "DisplayVersion"
+                                            )
+                                            if display_version:
+                                                version_strings.append(display_version)
+                                        except OSError:
+                                            pass
+                                        try:
+                                            install_location, _ = winreg.QueryValueEx(
+                                                app_key, "InstallLocation"
+                                            )
+                                            if install_location:
+                                                executable_paths.append(
+                                                    pathlib.Path(install_location)
+                                                    / "StreamDeck.exe"
+                                                )
+                                        except OSError:
+                                            pass
+                                except OSError:
+                                    continue
+                    except OSError:
+                        continue
+
+            for version_str in version_strings:
+                parts = [int(part) for part in str(version_str).split(".") if part.isdigit()]
+                if parts:
+                    return tuple(parts)
+
+            for program_files in (os.getenv("ProgramFiles"), os.getenv("ProgramFiles(x86)")):
+                if program_files:
+                    executable_paths.append(
+                        pathlib.Path(program_files)
+                        / "Elgato"
+                        / "StreamDeck"
+                        / "StreamDeck.exe"
+                    )
+
+            for executable_path in executable_paths:
+                if not executable_path.is_file():
+                    continue
+                escaped_path = str(executable_path).replace("'", "''")
+                command = (
+                    "$ErrorActionPreference='Stop'; "
+                    f"$version=(Get-Item -LiteralPath '{escaped_path}').VersionInfo.ProductVersion; "
+                    "if ($version) { [Console]::Out.Write($version) }"
+                )
+                try:
+                    result = subprocess.run(
+                        [
+                            "powershell.exe",
+                            "-NoProfile",
+                            "-NonInteractive",
+                            "-Command",
+                            command,
+                        ],
+                        capture_output=True,
+                        text=True,
+                        timeout=3,
+                        check=False,
+                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                    )
+                except (OSError, subprocess.SubprocessError) as e:
+                    logger.warning(
+                        "DM > CONFIG > Could not read Stream Deck executable version: %s",
+                        e,
+                    )
+                    continue
+
+                if result.returncode == 0:
+                    parts = [
+                        int(part)
+                        for part in result.stdout.strip().split(".")
+                        if part.isdigit()
+                    ]
+                    if parts:
+                        return tuple(parts)
 
         elif sys.platform == "darwin":
-            plist_path = pathlib.Path("/Applications/Elgato Stream Deck.app/Contents/Info.plist")
-            if plist_path.exists():
-                with open(plist_path, "rb") as f:
-                    plist_data = plistlib.load(f)
+            app_paths = (
+                pathlib.Path("/Applications/Elgato Stream Deck.app"),
+                pathlib.Path.home() / "Applications" / "Elgato Stream Deck.app",
+            )
+            for app_path in app_paths:
+                plist_path = app_path / "Contents" / "Info.plist"
+                if not plist_path.exists():
+                    continue
+                with open(plist_path, "rb") as file:
+                    plist_data = plistlib.load(file)
                 version_str = plist_data.get("CFBundleShortVersionString")
                 if version_str:
-                    clean_version = "".join(c for c in version_str if c.isdigit() or c == ".")
-                    parts = [int(p) for p in clean_version.split(".") if p.isdigit()]
+                    parts = [
+                        int(part)
+                        for part in str(version_str).split(".")
+                        if part.isdigit()
+                    ]
                     if parts:
-                        return tuple(parts[:3])
+                        return tuple(parts)
     except Exception as e:
         logger.error("DM > CONFIG > Error retrieving Stream Deck version: %s", e)
 
     return None
+
+
+def _redraw_preferences():
+    for screen in bpy.data.screens:
+        for area in screen.areas:
+            if area.type == "PREFERENCES":
+                area.tag_redraw()
+
+
+def _schedule_connection_check():
+    from .view_streamdeck import request_connection_test
+
+    future = request_connection_test()
+    if future is None:
+        analytics_cache["connection_status"] = "disconnected"
+        analytics_cache["connection_latency_ms"] = None
+        analytics_cache["plugin_port"] = None
+        return
+
+    analytics_cache["connection_status"] = "checking"
+    analytics_cache["connection_latency_ms"] = None
+    analytics_cache["plugin_port"] = None
+
+    def finish_connection_check():
+        if not future.done():
+            return 0.1
+
+        try:
+            result = future.result()
+            analytics_cache["connection_status"] = result["status"]
+            analytics_cache["connection_latency_ms"] = result.get("latency_ms")
+            analytics_cache["plugin_port"] = result.get("plugin_port")
+        except Exception as e:
+            logger.error("DM > CONFIG > Connection check failed: %s", e)
+            analytics_cache["connection_status"] = "error"
+        _redraw_preferences()
+        return None
+
+    try:
+        bpy.app.timers.register(finish_connection_check, first_interval=0.1)
+    except Exception as e:
+        logger.error("DM > CONFIG > Could not schedule connection check: %s", e)
+        analytics_cache["connection_status"] = "error"
 
 
 def run_system_analytics():
@@ -198,8 +380,10 @@ def run_system_analytics():
     analytics_cache["sd_version"] = version
     analytics_cache["is_sd_valid"] = bool(version and version >= min_required_version)
     analytics_cache["is_plugin_installed"] = check_deckmania_plugin_installed()
+    analytics_cache["plugin_version"] = get_deckmania_plugin_version()
     analytics_cache["is_profile_installed"] = check_deckmania_profiles_installed()
     analytics_cache["checked"] = True
+    _schedule_connection_check()
 
 
 def is_system_ready() -> bool:
@@ -226,7 +410,75 @@ class DMSB_OT_refresh_analytics(Operator):
 
     def execute(self, context):
         run_system_analytics()
-        self.report({"INFO"}, "System analytics checks refreshed")
+        self.report({"INFO"}, "System checks refreshed; testing the connection")
+        return {"FINISHED"}
+
+
+class DMSB_OT_open_log(Operator):
+    """Open the Blender add-on log with the operating system's default application."""
+
+    bl_idname = "deckmania.open_log"
+    bl_label = "Open Add-on Log"
+
+    def execute(self, context):
+        if not os.path.isfile(LOG_PATH):
+            self.report({"WARNING"}, f"DeckMania log not found: {LOG_PATH}")
+            return {"CANCELLED"}
+
+        try:
+            bpy.ops.wm.path_open(filepath=LOG_PATH)
+        except Exception as e:
+            logger.error("DM > CONFIG > Could not open DeckMania log: %s", e)
+            self.report({"ERROR"}, f"Could not open DeckMania log: {e}")
+            return {"CANCELLED"}
+        return {"FINISHED"}
+
+
+class DMSB_OT_copy_diagnostics(Operator):
+    """Copy privacy-safe system and connection information to the clipboard."""
+
+    bl_idname = "deckmania.copy_diagnostics"
+    bl_label = "Copy Diagnostics"
+
+    def execute(self, context):
+        from .view_streamdeck import PORT
+
+        sd_version = analytics_cache["sd_version"]
+        connection_status = analytics_cache["connection_status"]
+        connection_latency = analytics_cache["connection_latency_ms"]
+        plugin_port = analytics_cache["plugin_port"]
+
+        lines = [
+            "DeckMania Diagnostics",
+            f"Generated: {datetime.now().astimezone().isoformat(timespec='seconds')}",
+            f"Operating system: {platform.system()} {platform.release()} ({platform.machine()})",
+            f"Blender: {bpy.app.version_string}",
+            f"Stream Deck app: {'.'.join(map(str, sd_version)) if sd_version else 'Version unavailable'}",
+            (
+                f"DeckMania Stream Deck plugin: {analytics_cache['plugin_version']}"
+                if analytics_cache["plugin_version"]
+                else (
+                    "DeckMania Stream Deck plugin: Installed, version unavailable"
+                    if analytics_cache["is_plugin_installed"]
+                    else "DeckMania Stream Deck plugin: Not installed"
+                )
+            ),
+            f"DeckMania profiles: {'Found' if analytics_cache['is_profile_installed'] else 'Not found'}",
+            f"Connection: {connection_status.replace('_', ' ').title()}",
+            f"Blender bridge port: {PORT}",
+            f"Plugin bridge port: {plugin_port if plugin_port is not None else 'Unknown'}",
+        ]
+        if connection_latency is not None:
+            lines.append(f"Connection round-trip: {connection_latency} ms")
+
+        try:
+            pyperclip.copy("\n".join(lines))
+        except Exception as e:
+            logger.error("DM > CONFIG > Could not copy diagnostics: %s", e)
+            self.report({"ERROR"}, f"Could not copy diagnostics: {e}")
+            return {"CANCELLED"}
+
+        self.report({"INFO"}, "DeckMania diagnostics copied to clipboard")
         return {"FINISHED"}
 
 
@@ -430,8 +682,11 @@ class DMSB_AP(AddonPreferences):
             run_system_analytics()
 
         is_sd_valid = analytics_cache["is_sd_valid"]
+        sd_version = analytics_cache["sd_version"]
         is_plugin_installed = analytics_cache["is_plugin_installed"]
+        plugin_version = analytics_cache["plugin_version"]
         is_profile_installed = analytics_cache["is_profile_installed"]
+        sd_version_text = ".".join(str(part) for part in sd_version) if sd_version else None
 
         # System Analytics Section
         box = layout.box()
@@ -441,9 +696,20 @@ class DMSB_AP(AddonPreferences):
 
         row = box.row()
         if is_sd_valid:
-            row.label(text="Stream Deck app (v6.5+): Installed", icon="CHECKMARK")
+            row.label(
+                text=f"Stream Deck app (v6.5+): Installed (v{sd_version_text})",
+                icon="CHECKMARK",
+            )
+        elif sd_version_text:
+            row.label(
+                text=f"Stream Deck app: Outdated (v{sd_version_text}; requires v6.5+)",
+                icon="ERROR",
+            )
         else:
-            row.label(text="Stream Deck app: Not Installed or Outdated (< 6.5)", icon="ERROR")
+            row.label(
+                text="Stream Deck app: Not detected or version unavailable",
+                icon="ERROR",
+            )
             col = box.column(align=True)
             col.label(text="This add-on connects the Elgato Stream Deck application with Blender.")
             col.label(text="It requires Elgato Stream Deck app version 6.5 or higher.")
@@ -454,7 +720,11 @@ class DMSB_AP(AddonPreferences):
 
         row = box.row()
         if is_plugin_installed:
-            row.label(text="DeckMania Stream Deck Plugin: Installed", icon="CHECKMARK")
+            version_text = f" (v{plugin_version})" if plugin_version else " (version unknown)"
+            row.label(
+                text=f"DeckMania Stream Deck Plugin: Installed{version_text}",
+                icon="CHECKMARK",
+            )
         else:
             row.label(text="DeckMania Stream Deck Plugin: Not Installed", icon="ERROR")
             col = box.column(align=True)
@@ -468,8 +738,35 @@ class DMSB_AP(AddonPreferences):
             col = box.column(align=True)
             col.label(text="Install the DeckMania Blender profile in Stream Deck to enable page switching.")
 
+        row = box.row()
+        connection_status = analytics_cache["connection_status"]
+        connection_latency = analytics_cache["connection_latency_ms"]
+        plugin_port = analytics_cache["plugin_port"]
+        if connection_status == "connected":
+            connection_text = "Connected"
+            if connection_latency is not None:
+                connection_text += f" ({connection_latency} ms)"
+            if plugin_port is not None:
+                connection_text += f" on port {plugin_port}"
+            row.label(text=f"Blender - Stream Deck connection: {connection_text}", icon="CHECKMARK")
+        elif connection_status == "checking":
+            row.label(text="Blender - Stream Deck connection: Checking...", icon="TIME")
+        elif connection_status == "timeout":
+            row.label(
+                text="Blender - Stream Deck connection: Plugin did not respond",
+                icon="ERROR",
+            )
+        elif connection_status == "error":
+            row.label(text="Blender - Stream Deck connection: Check failed", icon="ERROR")
+        else:
+            row.label(text="Blender - Stream Deck connection: Not connected", icon="ERROR")
+
         box.separator()
         box.operator("deckmania.refresh_analytics", text="Refresh Checks", icon="FILE_REFRESH")
+
+        row = box.row(align=True)
+        row.operator("deckmania.open_log", text="Open Add-on Log", icon="FILE_TEXT")
+        row.operator("deckmania.copy_diagnostics", text="Copy Diagnostics", icon="COPYDOWN")
 
         # Block configuration UI until all system requirements pass
         if not (is_sd_valid and is_plugin_installed and is_profile_installed):
@@ -583,6 +880,8 @@ pref_classes = (
     DMSB_UL_pages,
     DMSB_AP,
     DMSB_OT_refresh_analytics,
+    DMSB_OT_open_log,
+    DMSB_OT_copy_diagnostics,
 )
 
 

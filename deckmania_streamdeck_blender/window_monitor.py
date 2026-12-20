@@ -34,10 +34,12 @@ match platform.system():
 class WindowFocusMonitor(threading.Thread):
     """Background thread monitoring whether Blender is the active OS foreground app."""
 
-    def __init__(self, interval: float = 0.5):
+    def __init__(self, interval: float | None = None):
         super().__init__(daemon=True)
         self._stop_event = threading.Event()
-        self.interval = interval
+        self.interval = interval if interval is not None else (
+            1.0 if platform.system() == "Darwin" else 0.5
+        )
         self.is_blender_active = False
 
     def stop(self):

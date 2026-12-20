@@ -3,6 +3,11 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { setup, settle } from "./helpers/setup.mjs";
 
+test("the WebSocket server binds only to localhost", t => {
+    const { server } = setup(t);
+    assert.deepEqual(server.options, { host: "127.0.0.1", port: 8080 });
+});
+
 test("an inactive Blender receives no key events", async t => {
     const { button, messages } = setup(t, { active: false });
     await button("script", { script: "run()" }).fire("onKeyDown");
@@ -18,6 +23,15 @@ test("getButtonsLog activates the connection and returns the entire snapshot", a
             id: "script", deviceId: "deck", type: "com.deckmania.blender.script",
             coords: { column: 1, row: 0 }, settings: { area: "CURSOR" }
         } }
+    }]);
+});
+
+test("diagnostic pings receive a pong with the request ID and listening port", async t => {
+    const { receive, messages } = setup(t);
+    receive("diagnostic_ping", { request_id: "check-1" });
+    assert.deepEqual(messages, [{
+        event: "diagnostic_pong",
+        data: { request_id: "check-1", port: 8080 },
     }]);
 });
 

@@ -18,17 +18,15 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import streamDeck from "@elgato/streamdeck";
-import type { JsonObject } from "@elgato/utils";
+import streamDeck, { type JsonObject } from "@elgato/streamdeck";
 import WebSocket, { WebSocketServer } from "ws";
 import { readFileSync } from 'fs';
-
 import { bridge_emitter, logButtons_send } from './shared';
-
 import { isActionUpdate, isRecord } from "./protocol";
 
-let _port:number = 8080
-const path:string = './port';
+const DEFAULT_PORT = 8080;
+let _port = DEFAULT_PORT;
+const portFile = new URL("../port", import.meta.url);
 let isBlenderActive:boolean = false;
 
 export async function isBlenderActive_set(state:boolean){
@@ -41,17 +39,26 @@ export async function isBlenderActive_set(state:boolean){
 }
 
 try {
-    const data = readFileSync(path, 'utf-8');
-    _port = parseInt(data)
+    const data = readFileSync(portFile, "utf-8").trim();
+    if (!/^\d+$/.test(data)) {
+        throw new Error(`Port must be an integer: ${data}`);
+    }
+    const parsedPort = Number(data);
+    if (!Number.isInteger(parsedPort) || parsedPort < 1 || parsedPort > 65535) {
+        throw new Error(`Port is out of range: ${data}`);
+    }
+    _port = parsedPort;
     streamDeck.logger.info(`\nBridge > Get Port: ${_port.toString()}\n`);
 } catch (err) {
-    streamDeck.logger.warn('Using default bridge port', err);
+    streamDeck.logger.warn(`Using default bridge port ${DEFAULT_PORT}`, err);
 }
 
 // Server start
-const wss = new WebSocketServer({ port: _port });
+const wss = new WebSocketServer({ host: "127.0.0.1", port: _port });
 
-wss.on('error', console.error);
+wss.on("error", error => {
+    streamDeck.logger.error("Bridge WebSocket server error", error);
+});
 
 // Message listener
 wss.on('connection', function connection(ws) {
@@ -68,6 +75,17 @@ wss.on('connection', function connection(ws) {
         if (!isRecord(payload)) return;
         const { event, data } = payload;
         switch (event) {
+            case "diagnostic_ping":
+                if (!isRecord(data) || typeof data.request_id !== "string") return;
+                ws.send(JSON.stringify({
+                    event: "diagnostic_pong",
+                    data: { request_id: data.request_id, port: _port },
+                }), error => {
+                    if (error) {
+                        streamDeck.logger.error("Failed to reply to diagnostic ping", error);
+                    }
+                });
+                break;
             case "isBlenderActive":
                 if (!isRecord(data) || typeof data.state !== "boolean") return;
                 bridge_emitter.emit("isBlenderActive", data.state);
